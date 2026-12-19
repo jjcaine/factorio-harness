@@ -67,6 +67,8 @@ Neither copies the other. To replay "what was the agent looking at," line up an 
 
 See [data.md](data.md).
 
+
+
 ## Agent tools (MCP)
 
 All read-only for now. Anything that changes the game will go through an approval step in the HUD first.
