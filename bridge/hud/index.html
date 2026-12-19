@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>factorio-harness HUD</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --line: #2c3038; --fg: #e6e6e6; --dim: #8a909c;
+    --accent: #f0a030; --ok: #5fbf6a; --warn: #e6c040; --alert: #e5534b;
+    --iron: #8ea3b8; --copper: #d07a45; --coal: #444; --stone: #b8a47a; --uranium: #6ad040; --oil: #a050c0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  header { display: flex; gap: 18px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0; color: var(--accent); letter-spacing: .5px; }
+  .stat { color: var(--dim); } .stat b { color: var(--fg); font-weight: 600; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--dim); margin-right: 5px; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--alert); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: calc(100vh - 41px); }
+  #mapwrap { position: relative; border-right: 1px solid var(--line); }
+  canvas#map { width: 100%; height: 100%; display: block; cursor: grab; }
+  #maphelp { position: absolute; left: 10px; bottom: 8px; color: var(--dim); font-size: 11px; pointer-events: none; }
+  #legend { position: absolute; right: 10px; top: 8px; background: #000a; padding: 6px 8px; border-radius: 4px; font-size: 11px; }
+  #legend span { display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: -1px; }
+  aside { display: flex; flex-direction: column; min-height: 0; }
+  section { border-bottom: 1px solid var(--line); padding: 10px 12px; }
+  section h2 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 1px 0; } td.n { text-align: right; color: var(--accent); }
+  canvas#chart { width: 100%; height: 90px; display: block; }
+  #events { flex: 1; overflow-y: auto; min-height: 0; }
+  .ev { padding: 2px 0; border-bottom: 1px dashed #262a31; }
+  .ev .t { color: var(--dim); margin-right: 6px; }
+  .ev.warn { color: var(--warn); } .ev.alert { color: var(--alert); font-weight: 600; }
+  .empty { color: var(--dim); font-style: italic; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } #mapwrap { height: 60vh; border-right: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>FACTORIO-HARNESS</h1>
+  <span id="conn"><span class="dot"></span>connecting</span>
+  <span class="stat">time <b id="gtime">–</b></span>
+  <span class="stat">pollution <b id="pol">–</b></span>
+  <span class="stat">evolution <b id="evo">–</b></span>
+  <span class="stat">power <b id="pow">–</b></span>
+  <span class="stat">research <b id="res">–</b></span>
+</header>
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="legend"></div>
+    <div id="maphelp">drag to pan · scroll to zoom · double-click to center on player</div>
+  </div>
+  <aside>
+    <section>
+      <h2>Production / min</h2>
+      <table id="prod"></table>
+    </section>
+    <section>
+      <h2>Pollution &amp; evolution (last hour)</h2>
+      <canvas id="chart"></canvas>
+    </section>
+    <section>
+      <h2>Defense</h2>
+      <div id="defense"></div>
+    </section>
+    <section style="border-bottom:0;padding-bottom:0"><h2>Events</h2></section>
+    <section id="events"></section>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const ORE = { "iron-ore": "--iron", "copper-ore": "--copper", "coal": "--coal", "stone": "--stone", "uranium-ore": "--uranium", "crude-oil": "--oil" };
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+let snap = null, resources = [], history = [];
+const cam = { x: 0, y: 0, scale: 2, followed: false }; // scale = pixels per tile
+
+// ---------- data ----------
+async function boot() {
+  const [s, r, h, e] = await Promise.all(["snapshot", "resources", "history", "events"].map(p => fetch("api/" + p).then(x => x.json()).catch(() => null)));
+  if (s) onSnapshot(s);
+  if (r) resources = r.resources || [];
+  if (h) history = h;
+  (e || []).forEach(addEvent);
+  drawChart();
+  const es = new EventSource("api/stream");
+  es.onopen = () => setConn(true);
+  es.onerror = () => setConn(false, "HUD disconnected, retrying");
+  es.onmessage = m => {
+    const msg = JSON.parse(m.data);
+    if (msg.type === "snapshot") { onSnapshot(msg.data); setConn(true); }
+    else if (msg.type === "resources") resources = msg.data.resources || [];
+    else if (msg.type === "event") addEvent(msg.data);
+    else if (msg.type === "status") setConn(false, "game: " + msg.data.error);
+  };
+}
+
+function onSnapshot(s) {
+  snap = s;
+  const p = arr(s.players)[0];
+  if (p && !cam.followed) { cam.x = p.x; cam.y = p.y; cam.followed = true; }
+  history.push({ t: Date.now(), pollution: s.pollution, evolution: s.evolution });
+  if (history.length > 1800) history.shift();
+  renderStats(); drawMap(); drawChart();
+}
+
+const arr = v => Array.isArray(v) ? v : [];          // Factorio sends empty lists as {}
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : n.toFixed(n < 10 ? 1 : 0);
+const watts = w => w >= 1e9 ? (w / 1e9).toFixed(1) + " GW" : w >= 1e6 ? (w / 1e6).toFixed(1) + " MW" : (w / 1e3).toFixed(0) + " kW";
+
+function renderStats() {
+  const s = snap;
+  const secs = Math.floor(s.tick / 60);
+  $("gtime").textContent = `${Math.floor(secs / 3600)}h ${String(Math.floor(secs / 60) % 60).padStart(2, "0")}m`;
+  $("pol").textContent = fmt(s.pollution);
+  $("evo").textContent = (s.evolution * 100).toFixed(2) + "%";
+  const nets = arr(s.power);
+  if (!nets.length) $("pow").textContent = "none";
+  else {
+    const prod = nets.reduce((a, n) => a + n.produced_w, 0), use = nets.reduce((a, n) => a + n.consumed_w, 0);
+    $("pow").textContent = `${watts(use)} used / ${watts(prod)} made`;
+  }
+  $("res").textContent = s.research ? `${s.research.name} ${(s.research.progress * 100).toFixed(0)}%` : "idle";
+
+  const made = s.items_made_per_min || {}, used = s.items_used_per_min || {};
+  const rows = Object.keys(made).sort((a, b) => made[b] - made[a]).slice(0, 14);
+  $("prod").innerHTML = rows.length
+    ? rows.map(k => `<tr><td>${k}</td><td class="n">${fmt(made[k])}</td><td class="n" style="color:var(--dim)">${used[k] ? "−" + fmt(used[k]) : ""}</td></tr>`).join("")
+    : `<tr><td class="empty">nothing produced in the last minute</td></tr>`;
+
+  const turrets = arr(s.turrets), damaged = arr(s.damaged), nests = arr(s.nests);
+  const dry = turrets.filter(t => t.ammo === 0).length, low = turrets.filter(t => t.ammo > 0 && t.ammo < 10).length;
+  const losses = Object.values(s.losses || {}).reduce((a, b) => a + b, 0);
+  const p = arr(s.players)[0];
+  let nearest = null;
+  if (p) for (const n of nests) { const d = Math.hypot(n[1] - p.x, n[2] - p.y); if (n[0] === "nest" && (!nearest || d < nearest)) nearest = d; }
+  $("defense").innerHTML = `
+    <div>turrets <b>${turrets.length}</b>${dry ? ` · <span style="color:var(--alert)">${dry} empty</span>` : ""}${low ? ` · <span style="color:var(--warn)">${low} low ammo</span>` : ""}</div>
+    <div>damaged buildings <b style="color:${damaged.length ? "var(--warn)" : "inherit"}">${damaged.length}</b> · lost to enemies <b style="color:${losses ? "var(--alert)" : "inherit"}">${losses}</b></div>
+    <div>enemy nests charted <b>${nests.filter(n => n[0] === "nest").length}</b>${nearest ? ` · nearest to you <b>${nearest.toFixed(0)}</b> tiles` : ""}</div>`;
+}
+
+function addEvent(e) {
+  const box = $("events");
+  const d = document.createElement("div");
+  d.className = "ev " + e.level;
+  d.innerHTML = `<span class="t">${new Date(e.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>${e.text.replace(/</g, "&lt;")}`;
+  box.prepend(d);
+  while (box.children.length > 300) box.lastChild.remove();
+}
+
+function setConn(ok, why) {
+  $("conn").innerHTML = `<span class="dot ${ok ? "ok" : "bad"}"></span>${ok ? "live" : why}`;
+}
+
+// ---------- map ----------
+const map = $("map"), mctx = map.getContext("2d");
+function drawMap() {
+  const dpr = devicePixelRatio || 1, W = map.clientWidth, H = map.clientHeight;
+  if (map.width !== W * dpr) { map.width = W * dpr; map.height = H * dpr; }
+  const c = mctx; c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = css("--bg"); c.fillRect(0, 0, W, H);
+  const sx = x => (x - cam.x) * cam.scale + W / 2, sy = y => (y - cam.y) * cam.scale + H / 2;
+  const sz = Math.max(1, cam.scale);
+
+  // grid every 32 tiles (one chunk)
+  c.strokeStyle = "#1f2228"; c.lineWidth = 1;
+  const step = 32 * cam.scale;
+  if (step > 8) {
+    for (let x = ((W / 2 - cam.x * cam.scale) % step + step) % step; x < W; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = ((H / 2 - cam.y * cam.scale) % step + step) % step; y < H; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  }
+  for (const [name, x, y] of resources) {
+    c.fillStyle = css(ORE[name] || "--dim"); c.globalAlpha = .55;
+    c.fillRect(sx(x), sy(y), sz, sz);
+  }
+  c.globalAlpha = 1;
+  if (!snap) return;
+  for (const [name, x, y] of arr(snap.buildings)) {
+    c.fillStyle = name.includes("turret") ? css("--ok") : name.includes("belt") || name.includes("inserter") ? "#c8c8c8" : css("--accent");
+    c.fillRect(sx(x), sy(y), Math.max(2, sz), Math.max(2, sz));
+  }
+  for (const d of arr(snap.damaged)) {
+    c.strokeStyle = css("--warn"); c.lineWidth = 2; c.strokeRect(sx(d.x) - 3, sy(d.y) - 3, 6 + sz, 6 + sz);
+  }
+  for (const [kind, x, y] of arr(snap.nests)) {
+    c.fillStyle = css("--alert");
+    c.beginPath(); c.arc(sx(x), sy(y), kind === "nest" ? Math.max(3, cam.scale * 2.5) : Math.max(2, cam.scale), 0, 7); c.fill();
+  }
+  for (const p of arr(snap.players)) {
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(sx(p.x), sy(p.y), 5, 0, 7); c.fill();
+    c.fillStyle = "#fff"; c.font = "11px ui-monospace, monospace"; c.fillText(p.name, sx(p.x) + 8, sy(p.y) + 4);
+  }
+  c.fillStyle = css("--dim"); c.fillText(`(${cam.x.toFixed(0)}, ${cam.y.toFixed(0)})  ${cam.scale.toFixed(1)} px/tile`, W - 170, H - 10);
+}
+$("legend").innerHTML = [["--iron", "iron"], ["--copper", "copper"], ["--coal", "coal"], ["--stone", "stone"], ["--accent", "ours"], ["--ok", "turret"], ["--alert", "enemy"]]
+  .map(([v, l]) => `<span style="background:var(${v})"></span>${l}`).join(" &nbsp;");
+
+let drag = null;
+map.addEventListener("mousedown", e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; map.style.cursor = "grabbing"; });
+addEventListener("mouseup", () => { drag = null; map.style.cursor = "grab"; });
+addEventListener("mousemove", e => { if (!drag) return; cam.x = drag.cx - (e.clientX - drag.x) / cam.scale; cam.y = drag.cy - (e.clientY - drag.y) / cam.scale; drawMap(); });
+map.addEventListener("wheel", e => { e.preventDefault(); cam.scale = Math.min(24, Math.max(0.25, cam.scale * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); drawMap(); }, { passive: false });
+map.addEventListener("dblclick", () => { const p = snap && arr(snap.players)[0]; if (p) { cam.x = p.x; cam.y = p.y; drawMap(); } });
+addEventListener("resize", () => { drawMap(); drawChart(); });
+
+// ---------- chart ----------
+const chart = $("chart"), cctx = chart.getContext("2d");
+function drawChart() {
+  const dpr = devicePixelRatio || 1, W = chart.clientWidth, H = chart.clientHeight;
+  if (chart.width !== W * dpr) { chart.width = W * dpr; chart.height = H * dpr; }
+  const c = cctx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  if (history.length < 2) { c.fillStyle = css("--dim"); c.fillText("collecting…", 4, 14); return; }
+  const line = (key, color, label, row) => {
+    const vals = history.map(h => h[key]); const max = Math.max(...vals) || 1;
+    c.strokeStyle = color; c.lineWidth = 1.5; c.beginPath();
+    vals.forEach((v, i) => { const x = i / (vals.length - 1) * W, y = H - 4 - v / max * (H - 18); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.stroke(); c.fillStyle = color; c.font = "11px ui-monospace, monospace";
+    c.fillText(`${label} max ${key === "evolution" ? (max * 100).toFixed(2) + "%" : fmt(max)}`, 4, 11 + row * 12);
+  };
+  line("pollution", css("--warn"), "pollution", 0);
+  line("evolution", css("--alert"), "evolution", 1);
+}
+
+boot();
+</script>
+</body>
+</html>

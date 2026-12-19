@@ -1,6 +1,6 @@
 # NEXT
 
-**Next action:** Join the server from your Mac, play the first 20 minutes, and note what you wish you could see.
+**Next action:** Play with the HUD open beside the game. Note what's missing or noisy, then pick the first agent tool (step 2).
 
 ## Build order
 
@@ -25,4 +25,5 @@ Ideas that came up mid-build. Not now.
 
 One line each, for anything that would carry over to a non-game harness. These feed the blog posts.
 
-- (none yet)
+- The cheapest observability is a diff: compare consecutive snapshots and you get a timeline with no model.
+- One owner per connection: a single goroutine holds the game connection and everyone else queues requests to it.
