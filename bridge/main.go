@@ -33,8 +33,12 @@ func main() {
 	}
 	listen := env("LISTEN_ADDR", "127.0.0.1:8470")
 
+	store, err := openStore(env("DB_PATH", "harness.db"))
+	if err != nil {
+		log.Fatalf("store: %v", err)
+	}
 	game := rcon.New(addr, password)
-	hub := newHub()
+	hub := newHub(store)
 
 	go poll(game, hub, mustRead("game/snapshot.lua"), 2*time.Second, hub.setSnapshot)
 	go poll(game, hub, mustRead("game/resources.lua"), 5*time.Minute, hub.setResources)

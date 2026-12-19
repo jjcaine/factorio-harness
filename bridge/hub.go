@@ -24,20 +24,22 @@ type Hub struct {
 	events      []Event
 	subscribers map[chan []byte]struct{}
 	broadcast   chan []byte
+	store       *Store
+	lastSnapAt  int64 // when we last saved a full snapshot
 }
 
 // view is the subset of a snapshot we parse in Go (the rest passes straight through to the HUD).
 type view struct {
-	Tick       int64              `json:"tick"`
-	Pollution  float64            `json:"pollution"`
-	Evolution  float64            `json:"evolution"`
-	Made       map[string]float64 `json:"items_made_per_min"`
-	Counts     map[string]int     `json:"building_counts"`
-	Kills      map[string]int     `json:"kills"`
-	Losses     map[string]int     `json:"losses"`
-	Players    []player
-	Nests      [][]any
-	Research   *struct{ Name string } `json:"research"`
+	Tick      int64              `json:"tick"`
+	Pollution float64            `json:"pollution"`
+	Evolution float64            `json:"evolution"`
+	Made      map[string]float64 `json:"items_made_per_min"`
+	Counts    map[string]int     `json:"building_counts"`
+	Kills     map[string]int     `json:"kills"`
+	Losses    map[string]int     `json:"losses"`
+	Players   []player
+	Nests     [][]any
+	Research  *struct{ Name string } `json:"research"`
 }
 
 type player struct {
@@ -69,8 +71,14 @@ const (
 	eventsLen  = 500
 )
 
-func newHub() *Hub {
-	return &Hub{subscribers: map[chan []byte]struct{}{}, broadcast: make(chan []byte, 64)}
+func newHub(store *Store) *Hub {
+	return &Hub{
+		subscribers: map[chan []byte]struct{}{},
+		broadcast:   make(chan []byte, 64),
+		store:       store,
+		events:      store.recentEvents(eventsLen),
+		history:     store.recentSamples(time.Hour),
+	}
 }
 
 // run fans broadcast messages out to every connected HUD.
@@ -98,7 +106,8 @@ func (h *Hub) setSnapshot(raw []byte) {
 	h.mu.Lock()
 	wasDown := h.lastErr != ""
 	h.snapshot, h.lastOK, h.lastErr = raw, time.Now(), ""
-	h.history = append(h.history, point{now, cur.Tick, cur.Pollution, cur.Evolution, cur.Made})
+	sample := point{now, cur.Tick, cur.Pollution, cur.Evolution, cur.Made}
+	h.history = append(h.history, sample)
 	if len(h.history) > historyLen {
 		h.history = h.history[len(h.history)-historyLen:]
 	}
@@ -117,7 +126,17 @@ func (h *Hub) setSnapshot(raw []byte) {
 		h.events = h.events[len(h.events)-eventsLen:]
 	}
 	h.prev = cur
+	saveSnap := now-h.lastSnapAt >= 60_000
+	if saveSnap {
+		h.lastSnapAt = now
+	}
 	h.mu.Unlock()
+
+	h.store.addSample(sample)
+	h.store.addEvents(fresh)
+	if saveSnap {
+		h.store.addSnapshot(now, cur.Tick, raw)
+	}
 
 	h.send("snapshot", json.RawMessage(raw))
 	for _, e := range fresh {
@@ -136,10 +155,13 @@ func (h *Hub) setError(err error) {
 	h.mu.Lock()
 	first := h.lastErr == ""
 	h.lastErr = err.Error()
+	var lost []Event
 	if first {
-		h.events = append(h.events, Event{Time: time.Now().UnixMilli(), Kind: "bridge", Level: "alert", Text: "lost game connection: " + err.Error()})
+		lost = []Event{{Time: time.Now().UnixMilli(), Kind: "bridge", Level: "alert", Text: "lost game connection: " + err.Error()}}
+		h.events = append(h.events, lost...)
 	}
 	h.mu.Unlock()
+	h.store.addEvents(lost)
 	log.Printf("poll: %v", err)
 	h.send("status", map[string]string{"error": err.Error()})
 }

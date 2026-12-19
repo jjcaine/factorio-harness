@@ -26,4 +26,5 @@ Ideas that came up mid-build. Not now.
 One line each, for anything that would carry over to a non-game harness. These feed the blog posts.
 
 - The cheapest observability is a diff: compare consecutive snapshots and you get a timeline with no model.
+- The world's memory and the agent's memory are different stores with different owners.
 - One owner per connection: a single goroutine holds the game connection and everyone else queues requests to it.
