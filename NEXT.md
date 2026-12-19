@@ -1,6 +1,6 @@
 # NEXT
 
-**Next action:** Chat with the agent while playing. Note where it's wrong or useless, then pick its first action tool (behind an approve button).
+**Next action:** John reviews RFC 0001 (memory service) in the HUD Docs tab. On approval: measure the recall baseline, build, re-measure.
 
 ## Build order
 

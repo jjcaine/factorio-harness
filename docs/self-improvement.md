@@ -86,3 +86,7 @@ The builder is a separate nc agent on a stronger model (`gpt-6.1-terra`). The pl
 | **Watch** | The new version's live error rate is compared with the previous one's. A worse rate means automatic rollback. |
 
 **Protected (enforced in code, not in the prompt):** the gates, the fixtures, the approval logic, agent permissions, `agent/` configs and `infra/`. The propose step rejects any change touching them, and those paths are mounted read-only into the builder's container. An agent that can edit its own evaluator has no evaluator.
+
+## How changes are proposed
+
+Every change to the harness, whether from a human or the builder, is proposed as an RFC using [rfc-template.md](rfc-template.md): a one-sentence summary, the ask, real evidence with sources, before/after architecture diagrams, scope, expected result, before/target metrics with kill criteria, risks and rollback, and future improvements. The builder's Changes tab will render the RFC beside the diff and the gate results. First one: [rfc-0001-memory-service.md](rfc-0001-memory-service.md).

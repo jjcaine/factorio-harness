@@ -16,3 +16,4 @@ A public build of an agent harness that plays Factorio (Space Age, enemies on) a
 - **Any action that changes the game** (placing, mining, deconstructing) goes through the bridge's action log so the HUD can show it and a human can review it.
 - Small commits: `type(scope): summary`, then why.
 - At the end of a session: update `NEXT.md` (top line = next action) and append to today's `devlog/` entry.
+- **Changes to the harness's architecture start as an RFC** in `docs/rfc-NNNN-<slug>.md`, from `docs/rfc-template.md`. Evidence must be real data with sources; every RFC names a metric with a before value, a target and kill criteria.
