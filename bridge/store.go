@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"os"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite: no cgo, so the binary stays static
@@ -18,8 +19,10 @@ import (
 //	samples   - the numbers we chart, every poll
 //	snapshots - a full gzipped snapshot once a minute, for replaying the map later
 type Store struct {
-	db     *sql.DB
-	writes chan func(*sql.DB) error
+	db         *sql.DB
+	writes     chan func(*sql.DB) error
+	path       string
+	exportPath string // consistent copy for backups, refreshed hourly
 }
 
 const schema = `
@@ -44,9 +47,42 @@ func openStore(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, writes: make(chan func(*sql.DB) error, 256)}
+	s := &Store{db: db, writes: make(chan func(*sql.DB) error, 256), path: path, exportPath: path + ".export"}
 	go s.run()
+	go s.exportLoop(time.Hour)
 	return s, nil
+}
+
+// exportLoop writes a consistent copy of the database with VACUUM INTO.
+// Copying the live file while it's being written (WAL mode) can produce a
+// corrupt backup; the export is always a complete, consistent database.
+// It runs through the writer goroutine so it never races a write.
+func (s *Store) exportLoop(every time.Duration) {
+	for {
+		done := make(chan struct{})
+		s.enqueue(func(db *sql.DB) error {
+			defer close(done)
+			tmp := s.exportPath + ".tmp"
+			_ = os.Remove(tmp)
+			if _, err := db.Exec(`VACUUM INTO ?`, tmp); err != nil {
+				return err
+			}
+			return os.Rename(tmp, s.exportPath)
+		})
+		<-done
+		time.Sleep(every)
+	}
+}
+
+func (s *Store) rowCounts() map[string]int64 {
+	out := map[string]int64{}
+	for _, t := range []string{"events", "samples", "snapshots"} {
+		var n int64
+		if s.db.QueryRow(`SELECT count(*) FROM `+t).Scan(&n) == nil {
+			out[t] = n
+		}
+	}
+	return out
 }
 
 func (s *Store) run() {

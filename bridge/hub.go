@@ -25,6 +25,7 @@ type Hub struct {
 	subscribers map[chan []byte]struct{}
 	broadcast   chan []byte
 	store       *Store
+	agent       *Agent
 	lastSnapAt  int64 // when we last saved a full snapshot
 }
 

@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jjcaine/factorio-harness/bridge/rcon"
@@ -28,6 +29,13 @@ var hudFiles embed.FS
 func main() {
 	addr := env("RCON_ADDR", "127.0.0.1:27015")
 	password := os.Getenv("RCON_PASSWORD")
+	if f := os.Getenv("RCON_PASSWORD_FILE"); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			log.Fatalf("RCON_PASSWORD_FILE: %v", err)
+		}
+		password = strings.TrimSpace(string(b))
+	}
 	if password == "" {
 		log.Fatal("RCON_PASSWORD is required")
 	}
@@ -39,6 +47,9 @@ func main() {
 	}
 	game := rcon.New(addr, password)
 	hub := newHub(store)
+	agent := newAgent(hub)
+	hub.agent = agent
+	docsList, docsOne := serveDocs(env("DOCS_DIR", "../docs"))
 
 	go poll(game, hub, mustRead("game/snapshot.lua"), 2*time.Second, hub.setSnapshot)
 	go poll(game, hub, mustRead("game/resources.lua"), 5*time.Minute, hub.setResources)
@@ -53,6 +64,12 @@ func main() {
 	mux.HandleFunc("GET /api/events", hub.serveEvents)
 	mux.HandleFunc("GET /api/stream", hub.serveStream)
 	mux.HandleFunc("GET /healthz", hub.serveHealth)
+	mux.HandleFunc("GET /api/system", hub.serveSystem)
+	mux.HandleFunc("GET /api/docs", docsList)
+	mux.HandleFunc("GET /api/docs/{name}", docsOne)
+	mux.HandleFunc("POST /api/chat", agent.serveChat)
+	mux.HandleFunc("GET /api/sessions", agent.serveSessions)
+	mux.HandleFunc("POST /mcp", hub.serveMCP)
 
 	log.Printf("bridge: HUD on http://%s, game at %s", listen, addr)
 	log.Fatal(http.ListenAndServe(listen, mux))
