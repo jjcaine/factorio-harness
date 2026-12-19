@@ -3,8 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"math"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 )
@@ -85,8 +88,12 @@ func (h *Hub) tools() []tool {
 }
 
 func (h *Hub) serveMCP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if os.Getenv("MCP_DEBUG") != "" {
+		log.Printf("mcp <- %s accept=%q ver=%q session=%q body=%s", r.Method, r.Header.Get("Accept"), r.Header.Get("Mcp-Protocol-Version"), r.Header.Get("Mcp-Session-Id"), clip(string(body), 400))
+	}
 	var req rpcRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.Unmarshal(body, &req); err != nil {
 		writeRPC(w, nil, nil, &rpcError{-32700, "parse error"})
 		return
 	}
@@ -254,7 +261,7 @@ func (h *Hub) overview() (string, error) {
 		sort.Slice(ns, func(i, j int) bool { return ns[i].d < ns[j].d })
 		fmt.Fprintf(&b, "Enemy nests charted: %d. Nearest to %s:", len(ns), players[0].Name)
 		for i := 0; i < len(ns) && i < 3; i++ {
-			fmt.Fprintf(&b, " (%.0f, %.0f) %.0f tiles;", ns[i].x, ns[i].y, ns[i].d)
+			fmt.Fprintf(&b, " (%.0f, %.0f) %.0f tiles %s;", ns[i].x, ns[i].y, ns[i].d, compass(ns[i].x-players[0].X, ns[i].y-players[0].Y))
 		}
 		b.WriteString("\n")
 	}
@@ -351,4 +358,15 @@ func topKeys(m map[string]float64, n int) []string {
 		keys = keys[:n]
 	}
 	return keys
+}
+
+// compass turns an offset into a direction word. Factorio's +y is south, which
+// models get wrong, so the tool says the direction instead of trusting the model.
+func compass(dx, dy float64) string {
+	names := []string{"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"}
+	a := math.Atan2(dy, dx) * 180 / math.Pi
+	if a < 0 {
+		a += 360
+	}
+	return names[int((a+22.5)/45)%8]
 }
