@@ -70,7 +70,7 @@ func (a *Agent) run() {
 
 func (a *Agent) runTurn(t turn) {
 	defer close(t.out)
-	args := []string{"exec", "-m", a.model, "-t", a.thinking, "--gateway", "openrouter", "--home", a.home, "-C", a.workdir}
+	args := []string{"exec", "-m", a.model, "-t", a.thinking, "--gateway", "openrouter", "--home", a.home, "-C", a.workdir, "--no-tempo-tools"}
 	if t.session != "" {
 		args = append(args, "-r", t.session)
 	}

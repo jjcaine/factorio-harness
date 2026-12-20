@@ -1,7 +1,7 @@
 ---
 rfc: 0001
 title: Give the agent a memory that survives between chats
-status: proposed
+status: draft (revised 2026-12-20: evidence corrected)
 author: Penelope (by hand; the builder loop doesn't exist yet)
 date: 2026-12-19
 touches: [context-state]
@@ -25,10 +25,10 @@ Approve adding one SQLite table and three tools (`memory_write`, `memory_search`
 | Agent tool calls | 9 (`game_overview` 4, `find_resources` 4, `harness_status` 1) | bridge event timeline, kind `agent` |
 | Tools that save anything | **0** | the MCP tool list (`game_overview`, `game_events`, `find_resources`, `harness_status`) is all read-only |
 | Your messages asking the agent to *do* or *keep* something | 4 of your last 5 in session `01a29008` ("make it a service we can scale," "take action in the game," "move and craft," "manipulate the harness itself") | session `01a29008-171e…` transcript |
-| What carries over between chats today | nothing but `AGENTS.md`, which only a human can edit | nc source: `core/home` loads `AGENTS.md` and skills; there is no fact store |
+| What carries over between chats today | **Raw transcripts only.** The agent has a shell and can run `nc sessions` to list and read every past session; it did so when asked (2026-12-20). But nothing tells it to, there's no search across them, and nothing distills "what did we learn" out of them. Plus `AGENTS.md` and `.agents/skills/`, which nc loads every session but which only a human edits today. | probe of the live agent's tool list and an `nc sessions` call, 2026-12-20; nc source `core/home` |
 | A mistake worth remembering | the agent said the nest was **north** when it was **south** (Factorio's +y is south) | chat on 2026-12-19, fixed in the tool in commit `bce8e04` |
 
-**Diagnosis: missing capability.** The model isn't failing to remember; the harness gives it nowhere to put anything. nc keeps the transcript of each session, but a new chat starts a new session, and nc has no store of learned facts. This is the paper's *context and state* part: the harness has working memory (the session) but no experiential memory.
+**Diagnosis: missing capability, narrower than first written.** *Correction (2026-12-20): the first draft said nothing carries over. That was wrong: nc keeps every transcript and the agent can read them with its shell.* What's missing is *distilled* memory: a transcript is everything said, in order; a memory is the one line worth keeping ("nests are south"). Rereading old transcripts every chat costs tokens and scales badly. nc also loads skills from `.agents/skills/` every session, which is the natural home for playbooks, so this RFC should store facts and lessons and leave procedures to skills. This is the paper's *context and state* part: the harness has working memory (the session) but no experiential memory.
 
 ## What changes in the architecture
 
