@@ -42,4 +42,5 @@ One line each, for anything that would carry over to a non-game harness. These f
 - The agent edits a copy, never the running harness: copy → checks → human approval → swap, with rollback.
 - A sandbox tests tools, not plans; plans get a forecast label.
 - Every change starts as an RFC with real evidence, a measured baseline and kill criteria.
+- A tool says how fresh its data is and refuses when it's stale; silent stale data is worse than an error.
 - One owner per connection: a single goroutine holds the game connection and everyone else queues requests to it.

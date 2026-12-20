@@ -10,6 +10,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 )
 
 // A minimal MCP server (Streamable HTTP transport, JSON responses only).
@@ -194,8 +195,11 @@ type fullSnapshot struct {
 
 func (h *Hub) overview() (string, error) {
 	h.mu.RLock()
-	raw := h.snapshot
+	raw, lastOK, lastErr := h.snapshot, h.lastOK, h.lastErr
 	h.mu.RUnlock()
+	if raw != nil && time.Since(lastOK) > 30*time.Second {
+		return "", fmt.Errorf("game data is stale: the bridge last read the game %s ago (%s). Do not answer from old data; tell the player the harness can't see the live game right now", time.Since(lastOK).Round(time.Second), lastErr)
+	}
 	if raw == nil {
 		return "", fmt.Errorf("no game data yet: the bridge has not reached the game. Do not guess the game state; say the game is unreachable")
 	}

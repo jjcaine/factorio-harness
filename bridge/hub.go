@@ -31,15 +31,15 @@ type Hub struct {
 
 // view is the subset of a snapshot we parse in Go (the rest passes straight through to the HUD).
 type view struct {
-	Tick      int64              `json:"tick"`
-	Pollution float64            `json:"pollution"`
-	Evolution float64            `json:"evolution"`
-	Made      map[string]float64 `json:"items_made_per_min"`
-	Counts    map[string]int     `json:"building_counts"`
-	Kills     map[string]int     `json:"kills"`
-	Losses    map[string]int     `json:"losses"`
-	Players   []player
-	Nests     [][]any
+	Tick      int64                  `json:"tick"`
+	Pollution float64                `json:"pollution"`
+	Evolution float64                `json:"evolution"`
+	Made      map[string]float64     `json:"items_made_per_min"`
+	Counts    map[string]int         `json:"building_counts"`
+	Kills     map[string]int         `json:"kills"`
+	Losses    map[string]int         `json:"losses"`
+	Players   []player               `json:"-"` // decoded leniently in parseView: Factorio sends an empty list as {}
+	Nests     [][]any                `json:"-"`
 	Research  *struct{ Name string } `json:"research"`
 }
 
