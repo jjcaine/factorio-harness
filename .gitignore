@@ -1,7 +1,8 @@
+# secrets: .env.local holds the API key and RCON password
 .env
 .env.*
 !.env.example
-data/
-*.zip
-/bridge/bin/
-node_modules/
+# private notes (server address, ssh paths); never commit
+PRIVATE.md
+# rust build output
+/target
