@@ -69,6 +69,7 @@ One line each, for anything that would carry over to a non-game harness. These f
 - A sandbox tests tools, not plans; plans get a forecast label.
 - Every change starts as an RFC with real evidence, a measured baseline and kill criteria.
 - A tool says how fresh its data is and refuses when it's stale; silent stale data is worse than an error.
+- Separate "where the agent writes" from "what goes live." Get approval + rollback right and the sandbox can start crude; tighten it as the stakes rise.
 - Protect paths twice: where the files live (read-only mount) and where changes are judged (the diff). Either alone has a hole.
 - Keep the build log inside the thing being built (HUD Journal tab).
 - One owner per connection: a single goroutine holds the game connection and everyone else queues requests to it.
