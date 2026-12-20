@@ -10,6 +10,7 @@
 | **Bridge** | One Go program (`bridge/`): RCON client, poller, event diff, SQLite store, HTTP API, MCP server, agent runner, and it serves the HUD | Container `factorio-bridge`, next to the game |
 | **HUD** | One web page (`bridge/hud/index.html`), embedded in the bridge binary | Your browser |
 | **Agent** | [nanocode](https://github.com/nanocodexyz/nanocode) (`nc exec`), started by the bridge once per chat message | Subprocess inside the bridge container |
+| **Builder workspace** | A writable clone of this repo on a `builder` branch where an agent changes the harness. `agent/` and `infra/` are mounted read-only inside it. Nothing in it goes live without check + approval + deploy (RFC 0002) | `data/builder` in the bridge container |
 | **Model** | A cheap model through OpenRouter (default `gpt-6-luna`) | OpenRouter |
 
 ## Data flow
@@ -27,7 +28,9 @@ flowchart LR
       mcp[MCP server /mcp<br/>read-only game tools]
       runner[agent runner<br/>spawns nc exec]
       nc[nc exec<br/>agent loop + session log]
+      ws[builder workspace<br/>writable clone, branch builder<br/>agent/ infra/ read-only]
     end
+    repo[(deployed checkout<br/>read-only: docs, devlog, agent config)]
     db[(harness.db<br/>events, samples, snapshots)]
     export[(harness.db.export<br/>hourly consistent copy)]
     ncs[(nc sessions<br/>append-only logs)]
@@ -50,6 +53,8 @@ flowchart LR
   export --> backup
   ncs --> backup
   you <-- plays --> game
+  repo -- Docs + Journal tabs --> api
+  nc -. edits .-> ws
 ```
 
 **How to read it:** the game never talks to anything but the bridge. The bridge polls the game, keeps state in memory, and writes history to SQLite. The HUD gets everything over one live stream. When you chat, the bridge starts `nc`, and `nc` looks at the game only through the bridge's MCP tools. It never gets the RCON password, so everything the agent looks at or does goes through one place the HUD can show.

@@ -59,7 +59,7 @@
   .md code { background: var(--panel); padding: 1px 4px; border-radius: 3px; } .md pre { background: var(--panel); padding: 10px; overflow-x: auto; }
   .md blockquote { border-left: 3px solid var(--accent); margin: 0; padding-left: 10px; color: var(--dim); }
   .md a { color: var(--accent); } .md .mermaid { background: #fff1; padding: 10px; border-radius: 4px; }
-  #doclist button { margin-right: 6px; }
+  #doclist button, #journallist button { margin-right: 6px; margin-bottom: 4px; }
   .kv { display: grid; grid-template-columns: 220px 1fr; gap: 3px 14px; margin: 6px 0 18px; }
   .kv div:nth-child(odd) { color: var(--dim); }
   .good { color: var(--ok); } .bad { color: var(--alert); }
@@ -75,7 +75,7 @@
   <span class="stat">evolution <b id="evo">–</b></span>
   <span class="stat">power <b id="pow">–</b></span>
   <span class="stat">research <b id="res">–</b></span>
-  <nav class="tabs"><button data-view="play" class="on">Play</button><button data-view="docs">Docs</button><button data-view="system">System</button></nav>
+  <nav class="tabs"><button data-view="play" class="on">Play</button><button data-view="journal">Journal</button><button data-view="docs">Docs</button><button data-view="system">System</button></nav>
 </header>
 <main id="play" class="view on">
   <div id="mapwrap">
@@ -108,6 +108,7 @@
     </div>
   </aside>
 </main>
+<div id="journal" class="view page md"><div id="journallist"></div><div id="journalbody"></div></div>
 <div id="docs" class="view page md"><div id="doclist"></div><div id="docbody"></div></div>
 <div id="system" class="view page"><div id="sysbody">loading…</div></div>
 <script>
@@ -270,6 +271,7 @@ document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === b.dataset.view));
   if (b.dataset.view === "docs") loadDocs();
+  if (b.dataset.view === "journal") loadJournal();
   if (b.dataset.view === "system") loadSystem();
   if (b.dataset.view === "play") { drawMap(); drawChart(); }
 });
@@ -342,12 +344,31 @@ async function loadDocs(name) {
   if (blocks.length) await mermaid.run({ nodes: $("docbody").querySelectorAll(".mermaid") });
 }
 
+// ---------- journal: where we're heading (NEXT.md) + one devlog entry per day ----------
+async function renderMd(el, md) {
+  el.innerHTML = marked.parse(md);
+  const blocks = [...el.querySelectorAll("code.language-mermaid")];
+  blocks.forEach(c => { const d = document.createElement("div"); d.className = "mermaid"; d.textContent = c.textContent; c.parentElement.replaceWith(d); });
+  if (blocks.length) await mermaid.run({ nodes: el.querySelectorAll(".mermaid") });
+}
+async function loadJournal(name) {
+  await loadLibs();
+  const days = (await fetch("api/journal").then(r => r.json()) || []).sort().reverse();
+  name = name || days[0] || "next";
+  $("journallist").innerHTML = [["next", "where we're heading"], ...days.map(d => [d, d])]
+    .map(([k, label]) => `<button class="${k === name ? "on" : ""}" data-day="${k}">${label}</button>`).join("") +
+    `<span style="color:var(--dim);margin-left:10px">devlog/ and NEXT.md in the deployed repo</span>`;
+  $("journallist").querySelectorAll("button").forEach(b => b.onclick = () => loadJournal(b.dataset.day));
+  const md = await fetch(name === "next" ? "api/next" : "api/journal/" + name).then(r => r.text());
+  await renderMd($("journalbody"), md);
+}
+
 // ---------- system ----------
 const bytes = n => n == null ? "–" : n > 1e9 ? (n / 1e9).toFixed(2) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : (n / 1e3).toFixed(0) + " KB";
 const ago = iso => { if (!iso) return "–"; const s = (Date.now() - new Date(iso)) / 1000; return s < 120 ? Math.round(s) + "s ago" : s < 7200 ? Math.round(s / 60) + "m ago" : (s / 3600).toFixed(1) + "h ago"; };
 async function loadSystem() {
   const s = await fetch("api/system").then(r => r.json());
-  const d = s.database, b = s.backups, g = s.game_connection, a = s.agent;
+  const d = s.database, b = s.backups, g = s.game_connection, a = s.agent, w = s.builder || {};
   const kv = rows => `<div class="kv">${rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("")}</div>`;
   const bk = x => x ? `<span class="${x.outcome === "success" ? "good" : "bad"}">${x.outcome}</span>, finished ${ago(x.completed_at)}` : "<span class='bad'>no record</span>";
   $("sysbody").innerHTML = `
@@ -360,6 +381,11 @@ async function loadSystem() {
     <h2>Agent history (nc sessions, owned by nanocode)</h2>${kv([
       ["model", a.model], ["session store", a.session_store ? `${a.session_store.path} · ${a.session_store.files} files · ${bytes(a.session_store.bytes)}` : "–"],
       ["past sessions", `<a href="api/sessions" target="_blank" style="color:var(--accent)">list</a>`]])}
+    <h2>Builder workspace (where the harness changes itself)</h2>${kv(w.path ? [
+      ["path", w.path + " · writable clone, not the deployed checkout"], ["branch", `${w.branch} · ${w.ahead_of_main} commit(s) ahead of main`], ["head", w.head],
+      ["changed files", (w.changed_files || []).length ? w.changed_files.join("<br>") : "none"],
+      ["read-only inside it", (w.protected_read_only || []).map(p => p + "/").join(", ")], ["go toolchain", w.go]]
+      : [["status", `<span class="bad">${w.status || "unknown"}</span>`]])}
     <h2>Backups (the home server's nightly restic job)</h2>${kv([
       ["local repository", bk(b["local-critical"])], ["offsite copy", bk(b["offsite-critical"])], ["covers", b.covers || b.status]])}
     <p style="color:var(--dim)">The same data is available to the agent through its <code>harness_status</code> tool. How it fits together: Docs → architecture, data.</p>`;

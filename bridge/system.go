@@ -78,6 +78,7 @@ func (h *Hub) system() map[string]any {
 	}
 
 	return map[string]any{
+		"builder": builderStatus(),
 		"bridge": map[string]any{
 			"started":        started.UTC().Format(time.RFC3339),
 			"uptime_seconds": int(time.Since(started).Seconds()),
@@ -119,14 +120,16 @@ func (h *Hub) addEvents(evs []Event) {
 	}
 }
 
-// --- docs: markdown files from the deployed repo checkout ---
+// --- markdown pages from the deployed repo checkout (docs/, devlog/) ---
 
-func serveDocs(dir string) (http.HandlerFunc, http.HandlerFunc) {
+// serveMarkdown lists the .md files in dir and serves one by name.
+// The HUD's Docs tab reads docs/, the Journal tab reads devlog/.
+func serveMarkdown(dir string) (http.HandlerFunc, http.HandlerFunc) {
 	list := func(w http.ResponseWriter, _ *http.Request) {
 		var names []string
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			log.Printf("docs: %v", err)
+			log.Printf("markdown %s: %v", dir, err)
 		}
 		for _, e := range entries {
 			if strings.HasSuffix(e.Name(), ".md") {

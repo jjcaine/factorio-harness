@@ -11,6 +11,8 @@ All of it lives in one directory on the home server, mounted into the bridge con
 | `/data/harness.db` (+ `-wal`, `-shm`) | **Live** SQLite: `events`, `samples` (every 2 s), `snapshots` (gzipped, every minute) | bridge store goroutine | a few MB/day |
 | `/data/harness.db.export` | **Consistent copy** of the above, refreshed hourly with `VACUUM INTO` | bridge store goroutine | same as above |
 | `/data/nc/sessions/` | nc's agent session logs (append-only, zstd-compressed when closed) | nc | small; grows with chat |
+| `/data/builder/` | The builder workspace: a git clone where the agent makes harness changes on branch `builder` | agent (uid 1000) | the repo's size; changes are small |
+| `/data/gocache/` | Go module + build cache for the builder | `go` | a few hundred MB; disposable, not worth backing up |
 | `/data/nc/log/` | nc's tracing logs | nc | rotates; not backed up |
 | Factorio saves | The game itself (`saves/harness.zip`, autosaves) | Factorio server | ~1 MB per save |
 
@@ -23,7 +25,7 @@ SQLite in WAL mode writes to the `-wal` file and folds it back into the main fil
 The home server already runs a nightly [restic](https://restic.net) backup of all app data: one local repository and one offsite copy in cloud storage, each followed by a monthly restore test. The harness rides on that instead of building its own:
 
 - **Included:** `harness.db.export`, `nc/sessions/`, the Factorio saves and config, the bridge binary.
-- **Excluded:** the live `harness.db`, `-wal`, `-shm`, and `nc/log/`.
+- **Excluded:** the live `harness.db`, `-wal`, `-shm`, `nc/log/`, and `gocache/` (rebuilt on demand). Unapproved work in `builder/` rides along with the nightly backup; approved work is in git.
 - **Worst-case loss:** about a day of world history. The export is up to an hour old when the nightly backup runs, and the backup runs once a day. Agent sessions and game saves are lost back to the last nightly run.
 
 ## Restore

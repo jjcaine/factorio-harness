@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -49,7 +50,9 @@ func main() {
 	hub := newHub(store)
 	agent := newAgent(hub)
 	hub.agent = agent
-	docsList, docsOne := serveDocs(env("DOCS_DIR", "../docs"))
+	repoDir := env("REPO_DIR", "..")
+	docsList, docsOne := serveMarkdown(filepath.Join(repoDir, "docs"))
+	journalList, journalOne := serveMarkdown(filepath.Join(repoDir, "devlog"))
 
 	go poll(game, hub, mustRead("game/snapshot.lua"), 2*time.Second, hub.setSnapshot)
 	go poll(game, hub, mustRead("game/resources.lua"), 5*time.Minute, hub.setResources)
@@ -67,6 +70,9 @@ func main() {
 	mux.HandleFunc("GET /api/system", hub.serveSystem)
 	mux.HandleFunc("GET /api/docs", docsList)
 	mux.HandleFunc("GET /api/docs/{name}", docsOne)
+	mux.HandleFunc("GET /api/journal", journalList)
+	mux.HandleFunc("GET /api/journal/{name}", journalOne)
+	mux.HandleFunc("GET /api/next", serveFile(filepath.Join(repoDir, "NEXT.md")))
 	mux.HandleFunc("POST /api/chat", agent.serveChat)
 	mux.HandleFunc("GET /api/sessions", agent.serveSessions)
 	mux.HandleFunc("POST /mcp", hub.serveMCP)
