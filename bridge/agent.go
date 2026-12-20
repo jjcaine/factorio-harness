@@ -71,10 +71,12 @@ func (a *Agent) run() {
 func (a *Agent) runTurn(t turn) {
 	defer close(t.out)
 	args := []string{"exec", "-m", a.model, "-t", a.thinking, "--gateway", "openrouter", "--home", a.home, "-C", a.workdir, "--no-tempo-tools"}
-	// The agent's hands: every shell command and file edit runs in the hand
-	// container (a copy of the repo, no secrets), none in the bridge container.
+	// The agent's hands: a separate container holding its copy of the repo,
+	// reachable under /work. "alongside" keeps nc's local tools too, because
+	// "replace" also drops the MCP game tools (tested on nc 7fa4301).
 	if url := os.Getenv("NC_RUNNER_CONNECT"); url != "" {
-		args = append(args, "--runner-connect", url, "--runner-token", os.Getenv("NC_RUNNER_TOKEN"), "--runner-mode", "replace")
+		args = append(args, "--runner-connect", url, "--runner-token", os.Getenv("NC_RUNNER_TOKEN"),
+			"--runner-mode", "alongside", "--runner-name", "work")
 	}
 	if t.session != "" {
 		args = append(args, "-r", t.session)

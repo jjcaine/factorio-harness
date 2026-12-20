@@ -30,6 +30,8 @@ REPO_PUSH_URL=${REPO_PUSH_URL:-git@github.com:jjcaine/factorio-harness.git}
 TOKEN=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 mkdir -p "$ROOT/data/builder" "$ROOT/data/deploy" "$ROOT/data/gocache"
 chown 1000 "$ROOT/data/builder"
+# A manual deploy (this script) installs bin/bridge; approved changes replace it later.
+cp "$ROOT/bin/bridge" "$ROOT/data/deploy/bridge"
 
 docker rm -f factorio-hand factorio-bridge >/dev/null 2>&1 || true
 docker run -d --name factorio-bridge --restart unless-stopped --network factorio-net \
