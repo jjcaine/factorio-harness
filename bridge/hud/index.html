@@ -59,6 +59,13 @@
   .md code { background: var(--panel); padding: 1px 4px; border-radius: 3px; } .md pre { background: var(--panel); padding: 10px; overflow-x: auto; }
   .md blockquote { border-left: 3px solid var(--accent); margin: 0; padding-left: 10px; color: var(--dim); }
   .md a { color: var(--accent); } .md .mermaid { background: #fff1; padding: 10px; border-radius: 4px; }
+  .diff { background:var(--panel); padding:10px; overflow-x:auto; font-size:12px; line-height:1.45; white-space:pre; border-radius:4px; }
+  .diff .a { color:var(--ok); } .diff .d { color:var(--alert); } .diff .h { color:var(--accent); } .diff .f { color:var(--fg); font-weight:700; }
+  .btn { background:none; border:1px solid var(--line); color:var(--fg); font:inherit; padding:5px 14px; cursor:pointer; border-radius:3px; margin-right:6px; }
+  .btn.go { background:var(--ok); color:#000; border-color:var(--ok); font-weight:600; } .btn.no { border-color:var(--alert); color:var(--alert); }
+  .btn:disabled { opacity:.4; cursor:default; }
+  #chgmsg { background:var(--panel); color:var(--fg); border:1px solid var(--line); font:inherit; padding:5px; width:420px; border-radius:3px; margin-right:6px; }
+  .steps div { padding:2px 0; } .steps pre { margin:2px 0 6px 18px; color:var(--dim); white-space:pre-wrap; }
   #doclist button, #journallist button { margin-right: 6px; margin-bottom: 4px; }
   .kv { display: grid; grid-template-columns: 220px 1fr; gap: 3px 14px; margin: 6px 0 18px; }
   .kv div:nth-child(odd) { color: var(--dim); }
@@ -75,7 +82,7 @@
   <span class="stat">evolution <b id="evo">–</b></span>
   <span class="stat">power <b id="pow">–</b></span>
   <span class="stat">research <b id="res">–</b></span>
-  <nav class="tabs"><button data-view="play" class="on">Play</button><button data-view="journal">Journal</button><button data-view="docs">Docs</button><button data-view="system">System</button></nav>
+  <nav class="tabs"><button data-view="play" class="on">Play</button><button data-view="changes">Changes <span id="chgcount"></span></button><button data-view="journal">Journal</button><button data-view="docs">Docs</button><button data-view="system">System</button></nav>
 </header>
 <main id="play" class="view on">
   <div id="mapwrap">
@@ -108,6 +115,7 @@
     </div>
   </aside>
 </main>
+<div id="changes" class="view page"><div id="chgbody">loading…</div></div>
 <div id="journal" class="view page md"><div id="journallist"></div><div id="journalbody"></div></div>
 <div id="docs" class="view page md"><div id="doclist"></div><div id="docbody"></div></div>
 <div id="system" class="view page"><div id="sysbody">loading…</div></div>
@@ -272,6 +280,7 @@ document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === b.dataset.view));
   if (b.dataset.view === "docs") loadDocs();
   if (b.dataset.view === "journal") loadJournal();
+  if (b.dataset.view === "changes") loadChanges();
   if (b.dataset.view === "system") loadSystem();
   if (b.dataset.view === "play") { drawMap(); drawChart(); }
 });
@@ -363,12 +372,51 @@ async function loadJournal(name) {
   await renderMd($("journalbody"), md);
 }
 
+// ---------- changes: the agent's proposed edit, the gate, Approve / Reject ----------
+const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+function diffHtml(p) {
+  return p.split("\n").map(l => {
+    const c = l.startsWith("diff --git") ? "f" : l.startsWith("@@") ? "h" : l.startsWith("+") && !l.startsWith("+++") ? "a" : l.startsWith("-") && !l.startsWith("---") ? "d" : "";
+    return `<span class="${c}">${esc(l)}</span>`;
+  }).join("\n");
+}
+const stepsHtml = r => `<div class="steps">${(r.steps || []).map(s => `<div><span class="${s.ok ? "good" : "bad"}">${s.ok ? "✓" : "✗"}</span> ${esc(s.name)}</div>${s.output && !s.ok ? `<pre>${esc(s.output)}</pre>` : ""}`).join("")}</div>`;
+async function loadChanges() {
+  const c = await fetch("api/changes").then(r => r.json());
+  $("chgcount").textContent = c.files && c.files.length ? `(${c.files.length})` : "";
+  if (!c.enabled) { $("chgbody").innerHTML = "<p class='bad'>Changes aren't set up on this bridge.</p>"; return; }
+  const head = `<p style="color:var(--dim)">The agent edits its own copy of the repo. Nothing here is live until you approve it. Approve runs the checks again, commits, deploys, and rolls back automatically if the new build fails its health check.<br>Last deploy: ${esc(c.last_deploy || "none yet")}</p>`;
+  if (c.error) { $("chgbody").innerHTML = head + `<p class="bad">${esc(c.error)}</p>`; return; }
+  if (!c.files.length) { $("chgbody").innerHTML = head + `<p class="empty">No proposed change. Ask the agent in Chat for one.</p>`; return; }
+  $("chgbody").innerHTML = head + `
+    <h2>Proposed change · ${c.files.length} file(s) · based on ${esc(c.base)}</h2>
+    ${c.protected.length ? `<p class="bad">✗ touches protected paths: ${c.protected.map(esc).join(", ")}. This will be refused.</p>` : ""}
+    ${c.skipped && c.skipped.length ? `<p style="color:var(--dim)">ignored (too big or not a regular file): ${c.skipped.map(esc).join(", ")}</p>` : ""}
+    <p><input id="chgmsg" placeholder="commit message (what this change does)"><button class="btn" id="chgcheck">Run checks</button><button class="btn go" id="chgok">Approve + deploy</button><button class="btn no" id="chgno">Reject</button></p>
+    <div id="chgres"></div>
+    <div class="diff">${diffHtml(c.patch)}</div>`;
+  const busy = on => ["chgcheck", "chgok", "chgno"].forEach(id => $(id).disabled = on);
+  $("chgcheck").onclick = async () => { busy(true); $("chgres").innerHTML = "checking…"; const r = await fetch("api/changes/check", { method: "POST" }).then(r => r.json()); $("chgres").innerHTML = stepsHtml(r); busy(false); };
+  $("chgno").onclick = async () => { if (!confirm("Throw this change away? The agent's copy goes back to main.")) return; busy(true); await fetch("api/changes/reject", { method: "POST" }); loadChanges(); };
+  $("chgok").onclick = async () => {
+    busy(true); $("chgres").innerHTML = "checking, committing, deploying…";
+    const r = await fetch("api/changes/approve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: $("chgmsg").value }) }).then(r => r.ok ? r.json() : r.text().then(t => ({ steps: [{ name: t, ok: false }] })));
+    $("chgres").innerHTML = stepsHtml(r) + (r.ok ? `<p>Restarting with ${esc(r.commit)}… this page reloads when it's back.</p>` : "");
+    if (!r.ok) { busy(false); return; }
+    const t0 = Date.now(); await new Promise(ok => setTimeout(ok, 4000));
+    while (Date.now() - t0 < 120000) { try { if ((await fetch("healthz")).ok) break; } catch (e) {} await new Promise(ok => setTimeout(ok, 2000)); }
+    location.hash = "changes"; location.reload();
+  };
+}
+setInterval(() => fetch("api/changes").then(r => r.json()).then(c => $("chgcount").textContent = c.files && c.files.length ? `(${c.files.length})` : "").catch(() => {}), 15000);
+if (location.hash === "#changes") setTimeout(() => document.querySelector("nav.tabs button[data-view=changes]").click(), 300);
+
 // ---------- system ----------
 const bytes = n => n == null ? "–" : n > 1e9 ? (n / 1e9).toFixed(2) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : (n / 1e3).toFixed(0) + " KB";
 const ago = iso => { if (!iso) return "–"; const s = (Date.now() - new Date(iso)) / 1000; return s < 120 ? Math.round(s) + "s ago" : s < 7200 ? Math.round(s / 60) + "m ago" : (s / 3600).toFixed(1) + "h ago"; };
 async function loadSystem() {
   const s = await fetch("api/system").then(r => r.json());
-  const d = s.database, b = s.backups, g = s.game_connection, a = s.agent, w = s.builder || {};
+  const d = s.database, b = s.backups, g = s.game_connection, a = s.agent, w = s.changes || {};
   const kv = rows => `<div class="kv">${rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("")}</div>`;
   const bk = x => x ? `<span class="${x.outcome === "success" ? "good" : "bad"}">${x.outcome}</span>, finished ${ago(x.completed_at)}` : "<span class='bad'>no record</span>";
   $("sysbody").innerHTML = `
@@ -381,10 +429,8 @@ async function loadSystem() {
     <h2>Agent history (nc sessions, owned by nanocode)</h2>${kv([
       ["model", a.model], ["session store", a.session_store ? `${a.session_store.path} · ${a.session_store.files} files · ${bytes(a.session_store.bytes)}` : "–"],
       ["past sessions", `<a href="api/sessions" target="_blank" style="color:var(--accent)">list</a>`]])}
-    <h2>Builder workspace (where the harness changes itself)</h2>${kv(w.path ? [
-      ["path", w.path + " · writable clone, not the deployed checkout"], ["branch", `${w.branch} · ${w.ahead_of_main} commit(s) ahead of main`], ["head", w.head],
-      ["changed files", (w.changed_files || []).length ? w.changed_files.join("<br>") : "none"],
-      ["read-only inside it", (w.protected_read_only || []).map(p => p + "/").join(", ")], ["go toolchain", w.go]]
+    <h2>Changes (how the harness changes itself)</h2>${kv(w.agent_copy ? [
+      ["agent's copy", w.agent_copy], ["based on", w.based_on], ["protected", (w.protected || []).join(", ")], ["last deploy", w.last_deploy || "none yet"]]
       : [["status", `<span class="bad">${w.status || "unknown"}</span>`]])}
     <h2>Backups (the home server's nightly restic job)</h2>${kv([
       ["local repository", bk(b["local-critical"])], ["offsite copy", bk(b["offsite-critical"])], ["covers", b.covers || b.status]])}

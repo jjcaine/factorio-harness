@@ -71,10 +71,15 @@ func (a *Agent) run() {
 func (a *Agent) runTurn(t turn) {
 	defer close(t.out)
 	args := []string{"exec", "-m", a.model, "-t", a.thinking, "--gateway", "openrouter", "--home", a.home, "-C", a.workdir, "--no-tempo-tools"}
+	// The agent's hands: every shell command and file edit runs in the hand
+	// container (a copy of the repo, no secrets), none in the bridge container.
+	if url := os.Getenv("NC_RUNNER_CONNECT"); url != "" {
+		args = append(args, "--runner-connect", url, "--runner-token", os.Getenv("NC_RUNNER_TOKEN"), "--runner-mode", "replace")
+	}
 	if t.session != "" {
 		args = append(args, "-r", t.session)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a.bin, args...)
 	cmd.Stdin = strings.NewReader(t.prompt) // prompt on stdin: no shell quoting issues

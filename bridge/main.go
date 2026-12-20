@@ -21,6 +21,9 @@ import (
 	"github.com/jjcaine/factorio-harness/bridge/rcon"
 )
 
+// changes is the gate between the agent's copy of the repo and the running harness (changes.go).
+var changes *Changes
+
 //go:embed game/*.lua
 var luaFiles embed.FS
 
@@ -50,7 +53,9 @@ func main() {
 	hub := newHub(store)
 	agent := newAgent(hub)
 	hub.agent = agent
-	repoDir := env("REPO_DIR", "..")
+	changes = newChanges()
+	changes.start()
+	repoDir := env("APPROVED_DIR", env("REPO_DIR", ".."))
 	docsList, docsOne := serveMarkdown(filepath.Join(repoDir, "docs"))
 	journalList, journalOne := serveMarkdown(filepath.Join(repoDir, "devlog"))
 
@@ -76,6 +81,10 @@ func main() {
 	mux.HandleFunc("POST /api/chat", agent.serveChat)
 	mux.HandleFunc("GET /api/sessions", agent.serveSessions)
 	mux.HandleFunc("POST /mcp", hub.serveMCP)
+	mux.HandleFunc("GET /api/changes", changes.serveList)
+	mux.HandleFunc("POST /api/changes/check", changes.serveCheck)
+	mux.HandleFunc("POST /api/changes/approve", humanOnly(changes.serveApprove))
+	mux.HandleFunc("POST /api/changes/reject", humanOnly(changes.serveReject))
 
 	log.Printf("bridge: HUD on http://%s, game at %s", listen, addr)
 	log.Fatal(http.ListenAndServe(listen, mux))

@@ -78,7 +78,7 @@ func (h *Hub) system() map[string]any {
 	}
 
 	return map[string]any{
-		"builder": builderStatus(),
+		"changes": changes.status(),
 		"bridge": map[string]any{
 			"started":        started.UTC().Format(time.RFC3339),
 			"uptime_seconds": int(time.Since(started).Seconds()),
@@ -149,4 +149,17 @@ func serveMarkdown(dir string) (http.HandlerFunc, http.HandlerFunc) {
 		_, _ = w.Write(b)
 	}
 	return list, one
+}
+
+// serveFile serves one markdown file (for example NEXT.md) from the deployed checkout.
+func serveFile(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		_, _ = w.Write(b)
+	}
 }
