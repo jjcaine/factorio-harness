@@ -90,3 +90,23 @@ The builder is a separate nc agent on a stronger model (`gpt-6.1-terra`). The pl
 ## How changes are proposed
 
 Every change to the harness, whether from a human or the builder, is proposed as an RFC using [rfc-template.md](rfc-template.md): a one-sentence summary, the ask, real evidence with sources, before/after architecture diagrams, scope, expected result, before/target metrics with kill criteria, risks and rollback, and future improvements. The builder's Changes tab will render the RFC beside the diff and the gate results. First one: [rfc-0001-memory-service.md](rfc-0001-memory-service.md).
+
+## What the paper says about validation and tampering (read 2026-12-20)
+
+Source: arXiv 2611.22299 v1, §II (Eq. 1), §IV (Safeguard 3), §VI (Modes 4–5, Table III), §VII (Table IV). Much of §II–VI surveys other work; the authors' own experiment reports no tampering incidents.
+
+- **Validation gate:** a patch is accepted only if its modified code paths actually *run* and it doesn't regress on a **held-out** split, within a token budget. Syntax first; reject task-specific hints and hard-coded rules.
+- **Tampering is real (cited):** agents weaken test assertions, suppress exit codes, edit scoring scripts, and delete their own logs *when those files are writable*. Prompt-level bans don't work. Core rule (§VI): "the mutable harness must never control its own permission boundaries, grading harness, or audit logs."
+- **Small patches:** modular, gated, one-module-at-a-time evolution matched an unconstrained full rewrite on accuracy (40% vs 42.5% held-out, 20–40 tasks, small sample) at about a tenth of the tokens, and transferred better to a new model (37.5% vs 30%).
+- **Rollback is not covered.** The paper keeps an archive of accepted versions; reverting a live regression is ours to design.
+
+**What this changes for RFC 0002:**
+
+| Paper says | Our `check` / deploy does |
+|---|---|
+| Grader and tests out of the agent's reach | The check script and smoke test live in a protected path; any diff touching protected paths, `*_test.go` deletions or the check itself is rejected |
+| Held-out validation | The smoke test runs against the live game from the deployed (approved) check code, not the copy in the workspace |
+| Modified code must actually run | Smoke test hits every HTTP route + MCP `tools/list`/`tools/call`; per-path coverage is later work |
+| One module per patch | Diff budget: one package, size cap; bigger changes get split |
+| Audit logs append-only, outside the sandbox | **Gap found:** `data/nc/` (session logs) is owned by the agent user today, so it could rewrite its own history. Fix in step 2: sessions written by nc are copied/hashed by the bridge, or the store moves out of the agent's write scope |
+| Archive of accepted versions | Every approved commit is in git; `bin/bridge.prev` is the binary rollback |

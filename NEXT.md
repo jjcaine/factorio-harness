@@ -1,6 +1,6 @@
 # NEXT
 
-**Next action:** RFC 0002 step 2: the `check` command (gofmt, vet, build, smoke test, and reject any diff touching `agent/` or `infra/`).
+**Next action:** RFC 0002 step 2: the `check` command (gofmt, vet, build, smoke test run from approved code; reject diffs touching `agent/`, `infra/`, the check itself or tests; diff-size cap) + move nc session logs out of the agent's write scope. See `docs/self-improvement.md` → paper findings.
 
 **Today's goal (2026-12-20):** work in the harness, on the harness. Done when John asks the builder for a change in the HUD, sees the diff and check results, clicks Approve, and it goes live with health check + rollback, with no Hermes in the loop. Steps: 1 builder workspace ✅ · 2 check · 3 builder chat mode · 4 Changes tab · 5 deploy + rollback via supervisor.
 
