@@ -1,14 +1,37 @@
 # NEXT
 
-**Next action:** John reviews RFC 0001 (memory service) in the HUD Docs tab and approves or marks it up. Then: measure the recall baseline (expected 0/10), build, re-measure (target ≥ 8/10).
+**Next action:** Draft **RFC 0002: bootstrap the builder** (from `docs/rfc-template.md`), John approves, then build it. After that, the builder builds RFC 0001 (memory) itself.
 
-## Where we left off (2026-12-19)
+## Where we left off (2026-12-20)
 
-- **Running on the home server:** Factorio (Space Age, enemies on), the bridge, the HUD (Play/Chat, Docs, System tabs). The agent chats with live read-only game tools on `gpt-6-luna`, nc build `nanocode-cli-7fa4301`.
-- **Game:** ~40 min in. One burner drill, one furnace, one chest. Goal: red science, plus a few gun turrets on the south side; the nearest nest is ~170 tiles south.
-- **Designed, not built:** memory service (RFC 0001), tool registry, sandbox world, builder loop (`docs/self-improvement.md`).
-- **Open threads:** the agent can't act in the game yet. In chat John asked about mining as a scalable service, letting the agent move and craft (its own player character?), and how it could safely change the harness. All of these go through the builder loop and later RFCs.
-- **Not done yet:** read the paper's validation and evaluator-tampering sections before building the builder loop.
+**The key realization:** nanocode already gives us about half of a harness that can improve itself. The smallest set that lets this harness work on itself is four pieces, and they're all ours to build. Once they exist, memory, the tool registry and the sandbox stop being hand-built and become RFCs the harness builds itself.
+
+| Primitive | nanocode provides (verified 2026-12-20) | We build |
+|---|---|---|
+| Agent loop | model + tool calls, retries, context compaction | – |
+| Session log + resume | durable sessions, `-r`, `nc sessions` (the agent can read its own past chats with its shell) | search across sessions, distilled memory (RFC 0001) |
+| Standing instructions | `AGENTS.md` every session | its content |
+| Procedures | skills from `.agents/skills/` every session | a propose + approve path for skills |
+| Edit + shell | `apply_patch`, `exec_command`, background jobs | a **writable** repo copy (today it's read-only) |
+| Subagents | spawn / wait / message / close | – |
+| Tool plugging | MCP client via `mcp.json` | the tools (the bridge) |
+| Own UI | `nc` terminal UI | – |
+| **Not in nc** | no fact memory, no pre-tool hooks or approvals, no per-tool metrics, no sandbox | memory, gates, traces, sandbox |
+
+**RFC 0002 scope (the bootstrap):**
+1. A writable git worktree of the repo plus the Go toolchain inside the bridge container.
+2. A `check` command: gofmt, go vet, build, a smoke test against the live game; refuses protected paths (gates, approval code, `agent/`, `infra/`).
+3. Deploy with a health check and automatic rollback to the previous binary.
+4. A HUD **Changes** tab: the RFC, the diff and the check results, with Approve / Reject. Approved changes are committed under the builder's own git identity and pushed.
+5. A **builder** chat mode on a stronger model (`gpt-6.1-terra`), separate from the player agent (`gpt-6-luna`).
+
+Decided: bootstrap before memory, so the harness builds its own memory and John can work in it directly (HUD chat or `nc` in the container) without Hermes.
+
+**State:**
+- Running: Factorio (Space Age, enemies on), the bridge, the HUD (Play/Chat, Docs, System). Agent chat with read-only game tools works.
+- Game: ~2h in, barely started (1 burner drill, 1 furnace). Evolution 2.75%. Nearest nest ~170 tiles south.
+- RFC 0001 (memory) is back in **draft**: its evidence was corrected (transcripts do carry over; distilled memory doesn't).
+- Still to do before the builder loop proper: read the paper's validation and evaluator-tampering sections (arXiv 2611.22299).
 
 ## Build order
 
