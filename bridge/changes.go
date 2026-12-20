@@ -133,6 +133,7 @@ func (c *Changes) resetBuilder() error {
 
 // diff returns the agent's change as a patch against the commit its copy started from.
 func (c *Changes) diff() (patch string, files []string, skipped []string, err error) {
+	skipped = []string{}
 	base := c.base()
 	if base == "" {
 		return "", nil, nil, fmt.Errorf("the agent's copy has no recorded base commit")
@@ -194,7 +195,7 @@ func (c *Changes) diff() (patch string, files []string, skipped []string, err er
 }
 
 func protectedHits(files []string) []string {
-	var hit []string
+	hit := []string{} // never nil: JSON null breaks the HUD
 	for _, f := range files {
 		for _, p := range protectedPaths {
 			if f == p || strings.HasPrefix(f, p) {

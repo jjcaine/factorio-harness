@@ -383,6 +383,8 @@ function diffHtml(p) {
 const stepsHtml = r => `<div class="steps">${(r.steps || []).map(s => `<div><span class="${s.ok ? "good" : "bad"}">${s.ok ? "✓" : "✗"}</span> ${esc(s.name)}</div>${s.output && !s.ok ? `<pre>${esc(s.output)}</pre>` : ""}`).join("")}</div>`;
 async function loadChanges() {
   const c = await fetch("api/changes").then(r => r.json());
+  // Go sends an empty list as null; normalise every list field.
+  ["files", "protected", "skipped"].forEach(k => c[k] = c[k] || []);
   $("chgcount").textContent = c.files && c.files.length ? `(${c.files.length})` : "";
   if (!c.enabled) { $("chgbody").innerHTML = "<p class='bad'>Changes aren't set up on this bridge.</p>"; return; }
   const head = `<p style="color:var(--dim)">The agent edits its own copy of the repo. Nothing here is live until you approve it. Approve runs the checks again, commits, deploys, and rolls back automatically if the new build fails its health check.<br>Last deploy: ${esc(c.last_deploy || "none yet")}</p>`;
