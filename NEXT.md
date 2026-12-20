@@ -1,8 +1,8 @@
 # NEXT
 
-**Next action:** RFC 0002 step 2: the `check` command (gofmt, vet, build, smoke test run from approved code; reject diffs touching `agent/`, `infra/`, the check itself or tests; diff-size cap) + move nc session logs out of the agent's write scope. See `docs/self-improvement.md` → paper findings.
+**Next action:** John approves the first agent-made change (System tab "version" row) in the HUD Changes tab. That is the first live test of deploy + rollback. Then ask the agent, in the HUD, for its next improvement (candidates: take the hand offline, add a smoke test to the gate).
 
-**Today's goal (2026-12-20):** work in the harness, on the harness. Done when John asks the builder for a change in the HUD, sees the diff and check results, clicks Approve, and it goes live with health check + rollback, with no Hermes in the loop. Steps: 1 builder workspace ✅ · 2 check · 3 builder chat mode · 4 Changes tab · 5 deploy + rollback via supervisor.
+**Today's goal (2026-12-20):** work in the harness, on the harness. Done when John asks the builder for a change in the HUD, sees the diff and check results, clicks Approve, and it goes live with health check + rollback, with no Hermes in the loop. Built as a thin loop: one agent, shell in a hand container ✅ · gate (protected paths, gofmt/vet/build) ✅ · Changes tab ✅ · supervisor deploy + rollback ✅ (untested until the first approve).
 
 ## Where we left off (2026-12-20)
 
@@ -41,7 +41,7 @@ The order can change once we've played with each step.
 
 - [x] 1. **Live world.** Space Age server with enemies on. Go bridge plus a HUD showing the map, production, power, pollution and attacks.
 - [x] 2. **Agent in the HUD.** Chat with `nc` using read-only game tools. (Action tools still to come.)
-- [ ] 2a. **Bootstrap the builder (RFC 0002):** workspace ✅ → check → builder chat → Changes tab → deploy + rollback.
+- [x] 2a. **The change loop:** the agent edits in its hand → Changes tab → Approve → gate → deploy with rollback.
 - [ ] 2b. **Self-improvement foundations** (from `docs/self-improvement.md`): memory service (RFC 0001) → tool registry → sandbox world → builder loop. The agent's first action tools come out of the builder loop.
 - [ ] 3. **Watchers.** Production, power and defense (turret ammo, wall damage, attack direction).
 - [ ] 4. **Agent responds to alerts.** Approve or reject its fixes in the HUD.

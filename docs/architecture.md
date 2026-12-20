@@ -10,7 +10,9 @@
 | **Bridge** | One Go program (`bridge/`): RCON client, poller, event diff, SQLite store, HTTP API, MCP server, agent runner, and it serves the HUD | Container `factorio-bridge`, next to the game |
 | **HUD** | One web page (`bridge/hud/index.html`), embedded in the bridge binary | Your browser |
 | **Agent** | [nanocode](https://github.com/nanocodexyz/nanocode) (`nc exec`), started by the bridge once per chat message | Subprocess inside the bridge container |
-| **Builder workspace** | A writable clone of this repo on a `builder` branch where an agent changes the harness. `agent/` and `infra/` are mounted read-only inside it. Nothing in it goes live without check + approval + deploy (RFC 0002) | `data/builder` in the bridge container |
+| **Hand** | The agent's hands: a second container where its shell and file edits run, on its own copy of the repo (`/work`). No secrets mounted. Started with `nc hand`; the agent reaches it through `nc exec --runner-connect` | Container `factorio-hand`, sharing the bridge's network |
+| **Change gate** | `bridge/changes.go`: reads the agent's copy, diffs it, refuses protected paths (`agent/`, `infra/`, `bridge/changes.go`), applies onto main, gofmt/vet/build. Approve and Reject only accepted from your browser's network | Bridge |
+| **Supervisor** | `infra/supervise.sh`: runs the bridge; on approve it swaps in the new binary, checks `/healthz`, then pushes the commit or rolls back | Bridge container (PID 1) |
 | **Model** | A cheap model through OpenRouter (default `gpt-6-luna`) | OpenRouter |
 
 ## Data flow
@@ -28,9 +30,14 @@ flowchart LR
       mcp[MCP server /mcp<br/>read-only game tools]
       runner[agent runner<br/>spawns nc exec]
       nc[nc exec<br/>agent loop + session log]
-      ws[builder workspace<br/>writable clone, branch builder<br/>agent/ infra/ read-only]
+      gate[change gate<br/>diff · protected paths · build]
+      sup[supervisor<br/>swap · health check · push or roll back]
     end
-    repo[(deployed checkout<br/>read-only: docs, devlog, agent config)]
+    subgraph handc[hand container]
+      hand[nc hand<br/>agent's shell + edits<br/>its copy of the repo]
+    end
+    approved[(approved clone of main<br/>docs + journal served from here)]
+    gh[(GitHub)]
     db[(harness.db<br/>events, samples, snapshots)]
     export[(harness.db.export<br/>hourly consistent copy)]
     ncs[(nc sessions<br/>append-only logs)]
@@ -53,8 +60,13 @@ flowchart LR
   export --> backup
   ncs --> backup
   you <-- plays --> game
-  repo -- Docs + Journal tabs --> api
-  nc -. edits .-> ws
+  nc -- shell, file edits --> hand
+  hand -. its copy, read as files .-> gate
+  you -- Approve in Changes tab --> gate
+  gate --> approved
+  gate -- bridge.next --> sup
+  sup -- push if healthy --> gh
+  approved -- Docs + Journal tabs --> api
 ```
 
 **How to read it:** the game never talks to anything but the bridge. The bridge polls the game, keeps state in memory, and writes history to SQLite. The HUD gets everything over one live stream. When you chat, the bridge starts `nc`, and `nc` looks at the game only through the bridge's MCP tools. It never gets the RCON password, so everything the agent looks at or does goes through one place the HUD can show.

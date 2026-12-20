@@ -11,7 +11,9 @@ All of it lives in one directory on the home server, mounted into the bridge con
 | `/data/harness.db` (+ `-wal`, `-shm`) | **Live** SQLite: `events`, `samples` (every 2 s), `snapshots` (gzipped, every minute) | bridge store goroutine | a few MB/day |
 | `/data/harness.db.export` | **Consistent copy** of the above, refreshed hourly with `VACUUM INTO` | bridge store goroutine | same as above |
 | `/data/nc/sessions/` | nc's agent session logs (append-only, zstd-compressed when closed) | nc | small; grows with chat |
-| `/data/builder/` | The builder workspace: a git clone where the agent makes harness changes on branch `builder` | agent (uid 1000) | the repo's size; changes are small |
+| `/data/builder/` | The agent's copy of the repo (mounted at `/work` in the hand). Reset to main after every approve or reject | agent (uid 1000) | the repo's size |
+| `/data/approved/` | Clone of main the bridge commits approved changes in and serves Docs/Journal from | bridge | the repo's size |
+| `/data/deploy/` | `bridge` (running), `bridge.prev` (rollback), `deploy.log`, `changes/*.patch` (every checked or rejected change) | bridge + supervisor | small |
 | `/data/gocache/` | Go module + build cache for the builder | `go` | a few hundred MB; disposable, not worth backing up |
 | `/data/nc/log/` | nc's tracing logs | nc | rotates; not backed up |
 | Factorio saves | The game itself (`saves/harness.zip`, autosaves) | Factorio server | ~1 MB per save |
