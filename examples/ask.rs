@@ -163,6 +163,16 @@ fn audit(tool: &str, input: &serde_json::Value, approved: bool, answer: &str, re
 // ---------- main: a chat loop ----------
 
 fn main() -> common::Result<()> {
+    // Model traces: nanocode logs every turn (prompt, what the model was sent, what it said,
+    // tool arguments and results). Installing this collects those logs into one JSON line each,
+    // appended to data/traces/ask.jsonl. Keep that file open in a VS Code tab to watch it grow.
+    // `_trace_guard` must stay alive until main ends; dropping it flushes the last lines.
+    let dir = std::env::var("HARNESS_DATA").unwrap_or_else(|_| "data".to_string());
+    let _trace_guard = nanocode_observability::ObservabilityBuilder::new("factorio-harness", "0.1.0")
+        .format(nanocode_observability::LogFormat::Json)
+        .output(nanocode_observability::LogOutput::File(format!("{dir}/traces/ask.jsonl").into()))
+        .install()?;
+
     common::exec(async {
         let tools = Tools::builder()
             .without_defaults() // no file/shell/web tools: only our tools below
