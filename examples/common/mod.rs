@@ -2,7 +2,8 @@
 #![allow(dead_code)]
 
 use nanocode::codex::{auth::OpenAiAuth, transport::ResponsesGateway};
-use nanocode::{Model, Nanocode, NanocodeBuilder, OpenAi, Tools};
+use nanocode::agent::ExecutionEnvironment;
+use nanocode::{CodexHarness, Model, Nanocode, NanocodeBuilder, OpenAi, Tools};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -21,8 +22,12 @@ pub fn runtime(tools: Tools) -> Result<NanocodeBuilder> {
         .responses_gateway(ResponsesGateway::openrouter().app_title("factorio-harness"))
         .model(Model::Luna)
         .build()?;
+    // Give each agent its own environment (date, time zone). When we supply one, nanocode
+    // doesn't read CLAUDE.md / AGENTS.md from this folder, so our dev notes stay out of the prompt.
+    let codex = CodexHarness::from(openai)
+        .configure(|builder| Ok(builder.execution_environment(ExecutionEnvironment::local())));
     Ok(Nanocode::builder()
-        .openai(openai)
+        .openai(codex)
         .tools(tools)
         .without_cua()
         .runner_management(false))
