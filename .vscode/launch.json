@@ -1,0 +1,26 @@
+{
+  // F5 = run with the debugger (stops at breakpoints). Ctrl+F5 = run without it.
+  // The chat loop reads the keyboard, so it runs in VS Code's terminal panel.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ask (chat loop)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "--example", "ask"],
+        "filter": { "name": "ask", "kind": "example" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "sourceLanguages": ["rust"],
+      // .cargo/config.toml's [env] only applies to `cargo run`; the debugger
+      // launches the binary directly, so the same two variables are set here.
+      "env": {
+        "NANOCODE_HOME": "${workspaceFolder}/data/nanocode",
+        "HARNESS_DATA": "${workspaceFolder}/data"
+      }
+    }
+  ]
+}
