@@ -1,6 +1,7 @@
-//! Rung 2: ask the game a question in plain English. The model gets one read-only tool,
-//! `evolution`, which reads the enemy evolution factor over RCON.
-//! cargo run --example ask -- "what's my evolution?"
+//! Rung 3: chat with the game in plain English, in a side terminal while you play.
+//! The model gets one read-only tool, `evolution`, which reads the enemy evolution factor over RCON.
+//! cargo run --example ask                              (then type; empty line or Ctrl-D quits)
+//! cargo run --example ask -- "what's my evolution?"    (that question first, then keep chatting)
 mod common;
 use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
@@ -69,32 +70,49 @@ async fn evolution(planet: String) -> std::io::Result<f64> {
         .map_err(|_| std::io::Error::other(format!("expected a number, the game said: {reply}")))
 }
 
-// ---------- main: one question, one answer ----------
+// ---------- main: a chat loop ----------
 
 fn main() -> common::Result<()> {
     common::exec(async {
-        let question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
-        if question.is_empty() {
-            return Err("usage: cargo run --example ask -- \"what's my evolution?\"".into());
-        }
-
         let tools = Tools::builder()
             .without_defaults() // no file/shell/web tools: the model can only call `evolution`
             .tool(evolution)
             .build()?;
         let runtime = common::runtime(tools)?.build_async().await?;
+        // One agent for the whole chat, so it remembers earlier turns.
         let (agent, mut events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
+        eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());
 
-        // Print tool calls and results while we wait for the model's final answer.
-        let mut result = std::pin::pin!(agent.prompt(question.as_str()).await?.result());
-        let result = loop {
-            nanocode_sync::select! {
-                Some(event) = events.recv() => show(&event.kind, event.payload.get()),
-                r = &mut result => break r?,
+        // A question on the command line becomes the first message.
+        let mut question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+        loop {
+            if question.is_empty() {
+                eprint!("> ");
+                // Read the keyboard on a background thread so this one stays free (see devlog).
+                let line = nanocode::platform::spawn_blocking(|| {
+                    let mut s = String::new();
+                    std::io::stdin().read_line(&mut s).map(|_| s)
+                })
+                .await??;
+                question = line.trim().to_string();
+                if question.is_empty() {
+                    break; // empty line, or Ctrl-D (which reads as nothing)
+                }
             }
-        };
-        println!("{}", result.final_message());
 
+            // Print tool calls and results while we wait for the model's answer.
+            let mut result = std::pin::pin!(agent.prompt(question.as_str()).await?.result());
+            let result = loop {
+                nanocode_sync::select! {
+                    Some(event) = events.recv() => show(&event.kind, event.payload.get()),
+                    r = &mut result => break r?,
+                }
+            };
+            println!("{}\n", result.final_message());
+            question.clear(); // next time round, ask the keyboard
+        }
+
+        agent.flush().await?; // make sure the last turn is saved
         runtime.shutdown().await?;
         Ok(())
     })

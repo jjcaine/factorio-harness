@@ -6,3 +6,5 @@
 PRIVATE.md
 # rust build output
 /target
+# nanocode sessions and logs (set by .cargo/config.toml)
+/data
