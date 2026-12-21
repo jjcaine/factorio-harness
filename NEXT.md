@@ -1,4 +1,4 @@
-**Next: rung 4+, chosen by John.** Play with `cargo run --example ask` in a side terminal; the next rung is the first question it can't answer. Changing the game is allowed later, but only through approved tools, and that needs a design first.
+**Next: build the first action, `say(message)`, as designed in `devlog/2026-12-20.md` ("Design: the first action"). Start by testing whether Code Mode's 10-second yield lets the model carry on before John answers y/n.** Then `mark(x, y, text)` with a position read tool, to design undo and move the gate to one central place.
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
