@@ -1,5 +1,5 @@
-//! Rung 3: chat with the game in plain English, in a side terminal while you play.
-//! The model gets one read-only tool, `evolution`, which reads the enemy evolution factor over RCON.
+//! Chat with the game in plain English, in a side terminal while you play.
+//! Tools: `evolution` (read-only) and `say` (an action: posts to game chat, only after John types y).
 //! cargo run --example ask                              (then type; empty line or Ctrl-D quits)
 //! cargo run --example ask -- "what's my evolution?"    (that question first, then keep chatting)
 mod common;
@@ -7,6 +7,7 @@ use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::OnceLock;
 
 // ---------- RCON: copied from examples/rcon.rs ----------
 
@@ -70,18 +71,109 @@ async fn evolution(planet: String) -> std::io::Result<f64> {
         .map_err(|_| std::io::Error::other(format!("expected a number, the game said: {reply}")))
 }
 
+// ---------- The first action: say (design in devlog/2026-12-20.md) ----------
+
+// Tool functions can't see the session id, so main stores it here once the agent exists.
+// `OnceLock` is a value that can be set exactly once and then read from anywhere.
+static SESSION_ID: OnceLock<String> = OnceLock::new();
+
+#[nanocode::tool(
+    description = "Post a short message (max 200 characters) to the in-game chat, shown as `[agent] <message>`. John must approve every call in his terminal; it can't be undone. If John declines, don't retry or rephrase: tell him and ask what he wants."
+)]
+async fn say(message: String) -> std::io::Result<String> {
+    if message.trim().is_empty() || message.chars().count() > 200 {
+        return Err(std::io::Error::other("message must be 1 to 200 characters"));
+    }
+
+    // The gate (for now inside the tool): show exactly what will happen, then wait for John.
+    eprintln!("\x1b[35m━━ ACTION PROPOSED ━━\x1b[0m");
+    eprintln!("say: post to game chat: [agent] {message}");
+    eprintln!("this can't be undone.");
+    eprint!("approve? y = yes, anything else = no (you can add a reason, e.g. \"n too chatty\"): ");
+    let answer = nanocode::platform::spawn_blocking(|| {
+        let mut s = String::new();
+        std::io::stdin().read_line(&mut s).map(|_| s)
+    })
+    .await??;
+    let answer = answer.trim().to_string();
+    let approved = answer == "y" || answer == "yes";
+
+    let result = if approved {
+        let lua = format!("/sc game.print(\"[agent] \" .. \"{}\") rcon.print(\"ok\")", lua_escape(&message));
+        match rcon(&lua) {
+            Ok(reply) if reply.trim() == "ok" => Ok("posted to game chat".to_string()),
+            Ok(reply) => Err(format!("the game said: {reply}")),
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        // Everything after the first word is the reason ("n too chatty" -> "too chatty").
+        let reason = answer.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("no reason given");
+        Err(format!("declined by John: {reason}"))
+    };
+
+    audit("say", &serde_json::json!({ "message": message }), approved, &answer, &result);
+    result.map_err(std::io::Error::other)
+}
+
+/// Turn any text into the inside of a Lua "..." string. Letters, digits and spaces stay as they
+/// are; every other byte becomes a decimal escape like \034 (a quote), so the text can't end the
+/// string early and run its own Lua. Multi-byte characters (emoji, accents) survive byte by byte.
+fn lua_escape(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b' ' {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("\\{byte:03}"));
+        }
+    }
+    out
+}
+
+/// Append one line to data/actions.jsonl: what was proposed, what John decided, what happened.
+/// The agent has no file tools, so only the harness writes here.
+fn audit(tool: &str, input: &serde_json::Value, approved: bool, answer: &str, result: &Result<String, String>) {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let line = serde_json::json!({
+        "unix_time": seconds,
+        "session": SESSION_ID.get(),
+        "tool": tool,
+        "input": input,
+        "approved": approved,
+        "answer": answer,
+        "result": match result { Ok(r) => r, Err(e) => e },
+        "ok": result.is_ok(),
+    });
+    let dir = std::env::var("HARNESS_DATA").unwrap_or_else(|_| "data".to_string());
+    let written = std::fs::create_dir_all(&dir).and_then(|_| {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true) // only ever add to the end
+            .open(format!("{dir}/actions.jsonl"))?;
+        writeln!(file, "{line}")
+    });
+    if let Err(e) = written {
+        eprintln!("\x1b[31mWARNING: could not write the audit log: {e}\x1b[0m");
+    }
+}
+
 // ---------- main: a chat loop ----------
 
 fn main() -> common::Result<()> {
     common::exec(async {
         let tools = Tools::builder()
-            .without_defaults() // no file/shell/web tools: the model can only call `evolution`
+            .without_defaults() // no file/shell/web tools: only our tools below
             .tool(evolution)
+            .tool(say)
             .build()?;
         let runtime = common::runtime(tools)?.build_async().await?;
         // One agent for the whole chat, so it remembers earlier turns.
         let (agent, mut events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
         eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());
+        SESSION_ID.set(agent.session_id().to_string()).ok();
 
         // A question on the command line becomes the first message.
         let mut question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");

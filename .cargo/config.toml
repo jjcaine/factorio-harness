@@ -3,3 +3,5 @@
 # Keep nanocode's files (session database, log) for this project in ./data/nanocode instead of
 # ~/.nanocode. `relative = true` makes the path absolute from the repo root, so it works from any folder.
 NANOCODE_HOME = { value = "data/nanocode", relative = true }
+# Where the harness keeps its own files, such as the audit log (data/actions.jsonl).
+HARNESS_DATA = { value = "data", relative = true }
