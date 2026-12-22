@@ -1,5 +1,7 @@
 //! Chat with the game in plain English, in a side terminal while you play.
-//! Tools: `evolution` (read-only) and `say` (an action: posts to game chat, only after John types y).
+//! Read-only tools: `evolution`, `position`.
+//! Actions: `say` (posts to game chat, only after John types y), `mark` and `unmark` (place and
+//! remove a map tag; no approval, because a tag can be undone).
 //! cargo run --example ask                              (then type; empty line or Ctrl-D quits)
 //! cargo run --example ask -- "what's my evolution?"    (that question first, then keep chatting)
 mod common;
@@ -48,27 +50,57 @@ fn rcon(command: &str) -> common::Result<String> {
     Ok(body)
 }
 
-// ---------- The tool ----------
+/// Run Lua in the game and return what it printed. A Lua error comes back as ordinary text, so
+/// check for it here and turn it into a real error.
+fn run_lua(lua: &str) -> Result<String, String> {
+    let reply = rcon(&format!("/sc {lua}")).map_err(|e| e.to_string())?;
+    if reply.contains("Cannot execute command") {
+        return Err(reply);
+    }
+    Ok(reply.trim().to_string())
+}
+
+/// Planet names go inside Lua, so only allow plain names. Without this check the model could pass
+/// something like `nauvis') game.player.die() --` and run its own Lua.
+fn check_planet(planet: &str) -> std::io::Result<()> {
+    if planet.is_empty() || !planet.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(std::io::Error::other(format!("not a valid planet name: {planet:?}")));
+    }
+    Ok(())
+}
+
+// ---------- Read-only tools ----------
 
 #[nanocode::tool(
     description = "Read the enemy evolution factor (0 to 1) on a planet. Higher means stronger biters. Planet names are lowercase, e.g. nauvis."
 )]
 async fn evolution(planet: String) -> std::io::Result<f64> {
-    // The planet name goes inside Lua, so only allow plain names. Without this check the model
-    // could pass something like `nauvis') game.player.die() --` and run its own Lua.
-    if planet.is_empty() || !planet.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err(std::io::Error::other(format!("not a valid planet name: {planet:?}")));
-    }
-    let lua = format!("/sc rcon.print(game.forces.enemy.get_evolution_factor('{planet}'))");
-    let reply = rcon(&lua).map_err(|e| std::io::Error::other(e.to_string()))?;
-    // A Lua error comes back as ordinary text, so check for it before trusting the reply.
-    if reply.contains("Cannot execute command") {
-        return Err(std::io::Error::other(reply));
-    }
+    check_planet(&planet)?;
+    let lua = format!("rcon.print(game.forces.enemy.get_evolution_factor('{planet}'))");
+    let reply = run_lua(&lua).map_err(std::io::Error::other)?;
     reply
         .trim()
         .parse::<f64>()
         .map_err(|_| std::io::Error::other(format!("expected a number, the game said: {reply}")))
+}
+
+#[nanocode::tool(
+    description = "Where each online player's character is standing right now: name, planet, x, y. +x is east, +y is south. Call it again whenever you need a position; players move."
+)]
+async fn position() -> std::io::Result<String> {
+    // `physical_position` is the character's body, even while the player looks at the map elsewhere.
+    let lua = "local out = {} \
+        for _, p in pairs(game.connected_players) do \
+            table.insert(out, {name = p.name, planet = p.physical_surface.name, \
+                x = math.floor(p.physical_position.x), y = math.floor(p.physical_position.y)}) \
+        end \
+        rcon.print(helpers.table_to_json(out))";
+    let reply = run_lua(lua).map_err(std::io::Error::other)?;
+    // Factorio writes an empty list as `{}`.
+    if reply == "{}" || reply == "[]" {
+        return Ok("nobody is online".to_string());
+    }
+    Ok(reply)
 }
 
 // ---------- The first action: say (design in devlog/2026-12-20.md) ----------
@@ -111,7 +143,62 @@ async fn say(message: String) -> std::io::Result<String> {
         Err(format!("declined by John: {reason}"))
     };
 
-    audit("say", &serde_json::json!({ "message": message }), approved, &answer, &result);
+    audit("say", &serde_json::json!({ "message": message }), Some(approved), &answer, &result);
+    result.map_err(std::io::Error::other)
+}
+
+// ---------- Actions that can be undone: mark and unmark (no approval) ----------
+
+#[nanocode::tool(
+    description = "Place a tag on the map, shown as `[agent] <text>` (text max 100 characters). Returns the tag's id; `unmark` needs it to remove the tag. For a player's own location, call `position` first."
+)]
+async fn mark(planet: String, x: f64, y: f64, text: String) -> std::io::Result<String> {
+    check_planet(&planet)?;
+    if text.trim().is_empty() || text.chars().count() > 100 {
+        return Err(std::io::Error::other("text must be 1 to 100 characters"));
+    }
+    // Factorio happily tags unexplored map, so check first. Maps are explored in 32x32 chunks.
+    let lua = format!(
+        "local s = game.surfaces['{planet}'] \
+        if not s then rcon.print('no such planet in this game') return end \
+        if not game.forces.player.is_chunk_charted(s, {{math.floor({x} / 32), math.floor({y} / 32)}}) then \
+            rcon.print('that part of the map is unexplored') return end \
+        local tag = game.forces.player.add_chart_tag(s, {{position = {{{x}, {y}}}, text = \"[agent] {}\"}}) \
+        rcon.print(tag and ('id ' .. tag.tag_number) or 'the game refused to place a tag there')",
+        lua_escape(&text)
+    );
+    let result = match run_lua(&lua) {
+        Ok(reply) if reply.starts_with("id ") => Ok(format!("tag placed, {reply}")),
+        Ok(reply) => Err(reply),
+        Err(e) => Err(e),
+    };
+    let input = serde_json::json!({ "planet": planet, "x": x, "y": y, "text": text });
+    audit("mark", &input, None, "", &result);
+    result.map_err(std::io::Error::other)
+}
+
+#[nanocode::tool(
+    description = "Remove a map tag that `mark` placed, by its id. Refuses tags that don't start with `[agent]`: those belong to a human."
+)]
+async fn unmark(id: u32) -> std::io::Result<String> {
+    // Look through every planet for the tag. string.sub(text, 1, 7) is its first 7 characters.
+    let lua = format!(
+        "for _, s in pairs(game.surfaces) do \
+            for _, tag in pairs(game.forces.player.find_chart_tags(s)) do \
+                if tag.tag_number == {id} then \
+                    if string.sub(tag.text, 1, 7) ~= '[agent]' then rcon.print('refused: a human placed that tag') return end \
+                    tag.destroy() rcon.print('ok') return \
+                end \
+            end \
+        end \
+        rcon.print('no tag with that id; someone may have removed it already')"
+    );
+    let result = match run_lua(&lua) {
+        Ok(reply) if reply == "ok" => Ok(format!("tag {id} removed")),
+        Ok(reply) => Err(reply),
+        Err(e) => Err(e),
+    };
+    audit("unmark", &serde_json::json!({ "id": id }), None, "", &result);
     result.map_err(std::io::Error::other)
 }
 
@@ -131,8 +218,9 @@ fn lua_escape(text: &str) -> String {
 }
 
 /// Append one line to data/actions.jsonl: what was proposed, what John decided, what happened.
+/// `approved` is None (null in the file) for actions that don't ask.
 /// The agent has no file tools, so only the harness writes here.
-fn audit(tool: &str, input: &serde_json::Value, approved: bool, answer: &str, result: &Result<String, String>) {
+fn audit(tool: &str, input: &serde_json::Value, approved: Option<bool>, answer: &str, result: &Result<String, String>) {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -177,7 +265,10 @@ fn main() -> common::Result<()> {
         let tools = Tools::builder()
             .without_defaults() // no file/shell/web tools: only our tools below
             .tool(evolution)
+            .tool(position)
             .tool(say)
+            .tool(mark)
+            .tool(unmark)
             .build()?;
         let runtime = common::runtime(tools)?.build_async().await?;
         // One agent for the whole chat, so it remembers earlier turns.

@@ -1,12 +1,15 @@
-**Next: build `mark(x, y, text)` with a position read tool, to design undo.**
+**Next: John picks the next rung, from a question the agent can't answer while playing.**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
 - Rung 2: `examples/ask.rs`, one read-only `evolution(planet)` tool. `cargo run --example ask -- "what's my evolution?"` answered "about 7.18%" (2026-12-20).
 - Rung 3: `examples/ask.rs` is now a chat loop (one agent, remembers earlier turns). Sessions are stored in `data/nanocode/` via `.cargo/config.toml` (2026-12-20).
 - First action: `say(message)` posts to game chat after John types `y`; every proposal is logged to `data/actions.jsonl` (2026-12-20).
+- Undo: `position()`, `mark(planet, x, y, text)` and `unmark(id)` in `examples/ask.rs`. No approval, because a tag can be removed. John marked and unmarked "Oh hi mark" through the chat (2026-12-22).
 
 ## Parked (not now)
+- Tests for `examples/ask.rs` (2026-12-22). Start with `lua_escape` and `check_planet`: free, no game needed. A live mark/unmark test needs the tool bodies moved into plain functions, because `#[nanocode::tool]` makes them uncallable.
+- A tool that lists the agent's tags: after a restart the model no longer knows their ids, so it can't `unmark` them.
 - The central approval gate (punted 2026-12-22, until it bites us): move approval out of the tools to one place, with one approval pending at a time (Code Mode hands control back after ~31s while `say` waits). Cheapest way in: our own `gated(tool)` wrapper plus a lock. nanocode's "holds" are the only option where the model truly waits, but they aren't exported from the `nanocode` crate.
 - Resume a chat session across runs (`runtime.open_session(id)`, as in `examples/resume.rs`). Decide how to pick the session and when to start fresh; old answers go stale.
 - Move the session store from `data/nanocode/gates.sqlite` to Postgres (via `.durability(...)` with its own store).
