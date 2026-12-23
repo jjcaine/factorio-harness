@@ -13,7 +13,7 @@
 //! `rcon.print(...)`, and fails with `error("why", 0)`.
 use crate::audit::audit;
 use crate::rcon::{lua_escape, run_lua};
-use crate::setup::{Result, shorten};
+use crate::setup::shorten;
 use nanocode::{FunctionHandler, FunctionTool, HostFuture};
 use nanocode_tool_contracts::{ToolContext, ToolDefinition, ToolOutput};
 use nanocode_tool_provider::DynamicToolProvider;
@@ -170,7 +170,7 @@ async fn run(name: &str, args: Value) -> std::result::Result<String, String> {
 
     let (mut approved, mut answer) = (None, String::new());
     if tool.access == "ask" {
-        answer = ask_human(&tool, &args).await.map_err(|e| e.to_string())?;
+        answer = crate::input::ask(format!("{}: {args}", tool.name)).await.map_err(|e| e.to_string())?;
         approved = Some(answer == "y" || answer == "yes");
     }
     let result = if approved == Some(false) {
@@ -189,19 +189,6 @@ async fn run(name: &str, args: Value) -> std::result::Result<String, String> {
     // Log `read` tools too: `read` is only what the file says about itself.
     audit(name, &args, approved, &answer, &result);
     result
-}
-
-/// Show exactly what will happen, then wait for a human to type an answer.
-async fn ask_human(tool: &LuaTool, args: &Value) -> Result<String> {
-    eprintln!("\x1b[35m━━ ACTION PROPOSED ━━\x1b[0m");
-    eprintln!("{}: {args}", tool.name);
-    eprint!("approve? y = yes, anything else = no (you can add a reason, e.g. \"n too chatty\"): ");
-    let answer = nanocode::platform::spawn_blocking(|| {
-        let mut s = String::new();
-        std::io::stdin().read_line(&mut s).map(|_| s)
-    })
-    .await??;
-    Ok(answer.trim().to_string())
 }
 
 /// A tool as nanocode wants it. Used at startup, so the model gets its full description and inputs.

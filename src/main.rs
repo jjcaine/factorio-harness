@@ -1,4 +1,4 @@
-//! Chat with the game in plain English, in a side terminal while you play.
+//! Chat with the game in plain English while you play, in the terminal or at http://127.0.0.1:4747.
 //! cargo run                              (then type; empty line or Ctrl-D quits)
 //! cargo run -- "what's my evolution?"    (that question first, then keep chatting)
 //!
@@ -7,7 +7,8 @@
 //!
 //! # How it fits together
 //!
-//! 1. You type a question. The chat loop in this file sends it to the model through OpenRouter.
+//! 1. You type a question, in the terminal or on the web page. `input` queues it. The
+//!    chat loop in this file sends it to the model through OpenRouter.
 //! 2. The model calls tools. nanocode runs them, and `show` prints each call and result.
 //! 3. Tools that touch the game send Lua through `rcon`, the only file that talks to Factorio.
 //! 4. Game tool calls, proposals and approvals are logged by `audit` to data/actions.jsonl.
@@ -26,14 +27,18 @@
 //! - `tools_page`: writes docs/tools.md.
 //! - `rcon`: talks to the game.
 //! - `audit`: the action log.
+//! - `input`: one queue for everything a human types, wherever they type it.
+//! - `web`: the web page (page.html): chat, and what the model is sent, says and calls.
 //! - `setup`: the executor, `.env.local`, the OpenRouter client, small helpers.
 mod audit;
 mod docs;
+mod input;
 mod lua_tools;
 mod rcon;
 mod self_tools;
 mod setup;
 mod tools_page;
+mod web;
 
 use audit::SESSION_ID;
 use docs::api_docs;
@@ -42,6 +47,7 @@ use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
 use self_tools::{approve, propose_tool};
 use setup::{Result, data_dir};
+use std::sync::atomic::Ordering;
 
 /// Every tool the agent has: two that belong to the harness, plus one for each file in tools/.
 fn build_tools() -> Result<Tools> {
@@ -81,22 +87,21 @@ fn main() -> Result<()> {
         eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());
         SESSION_ID.set(agent.session_id().to_string()).ok();
 
+        input::start_keyboard();
+        web::start();
+
         // A question on the command line becomes the first message.
         let mut question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
         loop {
             if question.is_empty() {
                 eprint!("> ");
-                // Read the keyboard on a background thread so this one stays free (see devlog).
-                let line = nanocode::platform::spawn_blocking(|| {
-                    let mut s = String::new();
-                    std::io::stdin().read_line(&mut s).map(|_| s)
-                })
-                .await??;
-                question = line.trim().to_string();
+                question = input::next().await?;
                 if question.is_empty() {
                     break; // empty line, or Ctrl-D (which reads as nothing)
                 }
             }
+
+            web::NOTE.lock().unwrap().clear();
 
             // `/approve <name>` is handled here, by the harness. The model only hears about it after.
             if let Some(name) = question.strip_prefix("/approve") {
@@ -109,12 +114,14 @@ fn main() -> Result<()> {
                     }
                     Err(e) => {
                         eprintln!("not approved: {e}\n");
+                        *web::NOTE.lock().unwrap() = format!("not approved: {e}");
                         question.clear();
                         continue;
                     }
                 }
             }
 
+            web::BUSY.store(true, Ordering::SeqCst);
             // Print tool calls and results while we wait for the model's answer.
             let mut result = std::pin::pin!(agent.prompt(question.as_str()).await?.result());
             let result = loop {
@@ -123,8 +130,9 @@ fn main() -> Result<()> {
                     r = &mut result => break r?,
                 }
             };
+            web::BUSY.store(false, Ordering::SeqCst);
             println!("{}\n", result.final_message());
-            question.clear(); // next time round, ask the keyboard
+            question.clear(); // next time round, wait for the next message
         }
 
         agent.flush().await?; // make sure the last turn is saved

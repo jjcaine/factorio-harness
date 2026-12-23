@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>factorio-harness</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr; background: #1b1b1b; color: #ddd; font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 14px; background: #262626; }
+  header b { color: #ff9f1c; }
+  main { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 1px; background: #3a3a3a; min-height: 0; }
+  section { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #1b1b1b; }
+  h2 { margin: 0; padding: 8px 14px 4px; font-size: 12px; font-weight: 600; color: #a5a5a5; }
+  .scroll { flex: 1; overflow: auto; min-height: 0; padding: 4px 14px 12px; }
+  .msg { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: #292929; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.you { background: #3b2f1a; margin-left: 15%; }
+  .row { display: flex; gap: 8px; width: 100%; padding: 3px 6px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .row:hover { background: #2d2d2d; }
+  .row.on { background: #4a3a1c; }
+  .row.inner { padding-left: 24px; }
+  .row .label { flex: none; }
+  .row .hint { color: #999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .you { color: #ffc56b; } .model { color: #9fd3ff; } .tool { color: #a8e0a0; } .sent { color: #b9b9b9; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; }
+  #tools { flex: none; max-height: 40%; overflow: auto; padding: 0 8px 10px; border-top: 1px solid #3a3a3a; }
+  #pending { margin: 0 14px 8px; padding: 10px; border: 1px solid #ff9f1c; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #note { margin: 0 14px 8px; color: #ff8f8f; }
+  form { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid #3a3a3a; }
+  textarea, select, form button { background: #292929; color: inherit; border: 1px solid #555; border-radius: 6px; padding: 8px; font: inherit; }
+  textarea { flex: 1; min-width: 0; resize: none; }
+  select { padding: 2px 6px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) { body { height: auto; } main { grid-template-columns: 1fr; } section { height: 80vh; } }
+</style>
+
+<header>
+  <b>factorio-harness</b>
+  <label>Session <select id="session"></select></label>
+  <span id="status">connecting…</span>
+  <span id="cost"></span>
+</header>
+<main>
+  <section>
+    <h2>Chat</h2>
+    <div class="scroll" id="chat"></div>
+    <div id="pending" hidden></div>
+    <div id="note" hidden></div>
+    <form id="form">
+      <textarea id="text" rows="2" aria-label="Message" placeholder="Ask about your factory, or /approve <name>"></textarea>
+      <button>Send</button>
+    </form>
+  </section>
+  <section>
+    <h2>Timeline (click a line to see all of it)</h2>
+    <div class="scroll" id="timeline"></div>
+    <div id="tools"></div>
+  </section>
+  <section>
+    <h2 id="title">Details</h2>
+    <div class="scroll"><pre id="details">Click anything in the timeline, or a tool.</pre></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const sessions = new Map(); // session id -> { entries: [...], turns: Map(turn number -> cost and tokens) }
+let live = null;     // the session running now
+let shown = null;    // the session on screen
+let from = 0;        // how many bytes of the log we have read
+let lastTools = "";
+
+// Always set text with textContent, never innerHTML: the text comes from the model and the game.
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.textContent = text;
+  return e;
+}
+
+// Log content is often JSON, sometimes JSON inside JSON. Unwrap it until it is readable.
+function readable(value) {
+  if (typeof value === "string") {
+    try {
+      const inner = JSON.parse(value);
+      return inner !== null && typeof inner === "object" || typeof inner === "string" ? readable(inner) : value;
+    } catch { return value; }
+  }
+  if (Array.isArray(value) && value.length && value.every(p => p && typeof p.text === "string")) return value.map(p => p.text).join("\n");
+  return JSON.stringify(value, null, 2);
+}
+
+// Turn one line of the log into a timeline entry, or null if it isn't interesting.
+function toEntry(line, spans) {
+  const kind = line.fields.content_kind, content = line.fields.content;
+  const toolSpan = spans.findLast(s => s["tool.name"]);
+  const tool = toolSpan ? toolSpan["tool.name"] : "tool";
+  const inner = spans.some(s => s.name === "code_mode.nested_call"); // called from the model's script
+  if (kind === "prompt") {
+    let text = content;
+    try { text = JSON.parse(content).instruction ?? content; } catch {}
+    return { who: "you", label: "you", text, chat: true };
+  }
+  if (kind === "model.input") return { who: "sent", label: `sent to model (${content.length.toLocaleString()} characters)`, text: readable(content).replaceAll("\\n", "\n"), hint: "" };
+  if (kind === "reasoning") return { who: "model", label: "model thought", text: "The provider encrypts the model's reasoning, so it can't be shown.", hint: "" };
+  if (kind === "model.output_item") {
+    let item;
+    try { item = JSON.parse(content); } catch { return null; }
+    if (item.type !== "message") return null; // tool calls get their own lines
+    return { who: "model", label: "model said", text: item.content.map(p => p.text ?? "").join("\n"), chat: true };
+  }
+  if (kind === "tool.arguments") return { who: "tool", label: `${tool} called`, text: readable(content), inner };
+  if (kind === "tool.output") return { who: "tool", label: `${tool} result`, text: readable(content), inner };
+  return null;
+}
+
+function open(title, text, row) {
+  document.querySelector(".row.on")?.classList.remove("on");
+  row?.classList.add("on");
+  $("title").textContent = title;
+  $("details").textContent = text;
+  $("details").parentElement.scrollTop = 0;
+}
+
+function addRow(parent, who, label, hint, text, inner) {
+  const row = el("button", "row" + (inner ? " inner" : ""), "");
+  row.append(el("span", "label " + who, label), el("span", "hint", hint));
+  row.onclick = () => open(label, text, row);
+  parent.append(row);
+}
+
+// Add something to a scrolling box, and follow it only if the reader was already at the bottom.
+function follow(box, add) {
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  add();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function draw(entry) {
+  if (entry.chat) follow($("chat"), () => $("chat").append(el("div", "msg " + (entry.who === "you" ? "you" : ""), entry.text)));
+  follow($("timeline"), () => addRow($("timeline"), entry.who, entry.label, entry.hint ?? entry.text.slice(0, 120), entry.text, entry.inner));
+}
+
+function drawCost() {
+  const turns = [...(sessions.get(shown)?.turns.values() ?? [])];
+  const cost = turns.reduce((sum, t) => sum + t.cost, 0);
+  $("cost").textContent = turns.length ? `$${cost.toFixed(4)} this session · last question used ${turns.at(-1).tokens.toLocaleString()} tokens` : "";
+}
+
+function show(id) {
+  shown = id;
+  $("session").value = id;
+  $("chat").replaceChildren();
+  $("timeline").replaceChildren();
+  sessions.get(id)?.entries.forEach(draw);
+  drawCost();
+}
+$("session").onchange = () => show($("session").value);
+
+function addSession(id, time) {
+  if (sessions.has(id)) return;
+  sessions.set(id, { entries: [], turns: new Map() });
+  const option = el("option", "", id === live ? "now" : new Date(time).toLocaleString());
+  option.value = id;
+  // The running session stays on top, then newest first.
+  const now = [...$("session").options].find(o => o.value === live);
+  if (now) now.after(option); else $("session").prepend(option);
+}
+
+async function readTrace() {
+  const response = await fetch("/trace?from=" + from);
+  if (!response.ok) return;
+  const bytes = await response.arrayBuffer();
+  from += bytes.byteLength;
+  for (const raw of new TextDecoder().decode(bytes).split("\n")) {
+    let line;
+    try { line = JSON.parse(raw); } catch { continue; }
+    const spans = line.spans ?? [];
+    const turn = spans.find(s => s.name === "agent.turn");
+    if (!turn?.["session.id"]) continue;
+    const id = turn["session.id"];
+    addSession(id, line.timestamp);
+    const session = sessions.get(id);
+    if (turn["cost.usd"]) {
+      session.turns.set(turn["turn.index"], { cost: Number(turn["cost.usd"]), tokens: turn["usage.total_tokens"] ?? 0 });
+      if (id === shown) drawCost();
+    }
+    const entry = toEntry(line, spans);
+    if (!entry) continue;
+    session.entries.push(entry);
+    if (id === shown) draw(entry);
+  }
+}
+
+function drawTools(state) {
+  const key = JSON.stringify([state.tools, state.drafts]);
+  if (key === lastTools) return; // nothing changed
+  lastTools = key;
+  const box = $("tools");
+  box.replaceChildren(el("h2", "", `Drafts waiting for approval: ${state.drafts.length}`));
+  for (const d of state.drafts) addRow(box, "you", d.name, `${d.access} · ${d.description}`, `To approve it, send: /approve ${d.name}\n\n${d.file}`);
+  box.append(el("h2", "", `Game tools: ${state.tools.length}`));
+  for (const t of state.tools) addRow(box, "tool", t.name, `${t.access} · ${t.description}`, `${t.signature}\n\n${t.file}`);
+}
+
+async function refresh() {
+  try {
+    const state = await (await fetch("/state")).json();
+    if (state.session && state.session !== live) { // first load, or the harness was restarted
+      const old = [...$("session").options].find(o => o.value === live);
+      if (old) old.textContent = "earlier";
+      live = state.session;
+      addSession(live, Date.now());
+      show(live);
+    }
+    await readTrace();
+    drawTools(state);
+    $("status").textContent = state.pending ? "waiting for your yes or no" : state.busy ? "working…" : "ready";
+    $("pending").hidden = !state.pending;
+    $("pending").textContent = `The agent wants to run:\n${state.pending}\n\nSend y to allow it. Anything else means no, and you can add a reason: "n too chatty".`;
+    $("note").hidden = !state.note;
+    $("note").textContent = state.note;
+  } catch {
+    $("status").textContent = "disconnected: is the harness running?";
+  }
+  setTimeout(refresh, 700);
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  try {
+    const response = await fetch("/send", { method: "POST", body: text });
+    if (response.ok) {
+      $("text").value = "";
+      if (shown !== live) show(live);
+    } else {
+      $("status").textContent = await response.text();
+    }
+  } catch {
+    $("status").textContent = "not sent: is the harness running?";
+  }
+};
+// Enter sends, Shift+Enter starts a new line.
+$("text").onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("form").requestSubmit(); }
+};
+refresh();
+</script>
+</html>

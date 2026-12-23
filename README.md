@@ -17,7 +17,7 @@ I'm building it in public to learn how agent harnesses work, one piece at a time
 
 Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what inputs it takes, and whether it reads the game, acts on it, or asks you first.
 
-Every tool call and its result is printed in your terminal. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
+Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
 
 ## How it writes its own tools
 
@@ -46,7 +46,7 @@ You need Rust, an [OpenRouter](https://openrouter.ai) API key, and a Factorio 2.
    curl --create-dirs -o data/docs/runtime-api.json https://lua-api.factorio.com/2.1.28/runtime-api.json
    ```
 
-3. Start chatting. An empty line quits.
+3. Start chatting, in the terminal or at http://127.0.0.1:4747. An empty line in the terminal quits.
 
    ```
    cargo run
@@ -70,7 +70,7 @@ you ──> main.rs (chat loop) ──> model, through OpenRouter
 
 | Path | What's there |
 |---|---|
-| `src/` | The agent. Each file starts with a line saying what it's for |
+| `src/` | The agent and its web page (`page.html`). Each Rust file starts with a line saying what it's for |
 | [`docs/tools.md`](docs/tools.md) | Every tool the agent has, generated from the code |
 | `tools/` | The game tools, one Lua file each |
 | `devlog/` | The story so far, day by day: what I built, decided and learned |

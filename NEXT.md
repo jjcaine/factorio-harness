@@ -1,4 +1,4 @@
-**Next: ask "what's broken in my factory?" in a real chat, review the tool the agent proposes, and `/approve` it or ask for changes.**
+**Next: `cargo run`, open http://127.0.0.1:4747, and ask "what's broken in my factory?" there. Get the agent to fix its two waiting drafts (`entity.status` is a number, not a name) before you `/approve` one.**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -11,6 +11,7 @@
 - Docs for humans: `docs/tools.md` is generated from the tool definitions (`cargo run -- --docs`, and after every `/approve`); the architecture overview is at the top of `src/main.rs` (2026-12-22).
 - One kind of game tool: each is a Lua file in `tools/` with its description, inputs and access at the top. `list_tools` and `run_tool` are gone; approved tools appear to the model mid-chat (2026-12-22).
 - Removed `examples/`: the agent no longer used it. It's at the tag `nanocode-tour`, including `brain.rs` and `hand.rs` (running tools on another machine) (2026-12-22).
+- Web page at http://127.0.0.1:4747: chat, a timeline of what the model is sent, says and calls, the tools and the waiting drafts. John tried it and called it "really primitive, but that's all we need for right now" (2026-12-23).
 
 ## Parked (not now)
 - The agent can't read the source of existing tools, so in a new chat it can't easily fix one it wrote earlier.

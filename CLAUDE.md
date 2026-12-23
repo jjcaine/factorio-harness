@@ -37,6 +37,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
   - `main.rs`: startup, the chat loop, `/approve`. `setup.rs`: executor, `.env.local`, OpenRouter client, small helpers.
   - `rcon.rs`: talking to the game. `docs.rs`: `api_docs`.
   - `lua_tools.rs`: turns each file in `tools/` into a tool the model can call. `self_tools.rs`: proposing and approving new ones.
+  - `input.rs`: one queue for what a human types. `web.rs` and `page.html`: the web page at http://127.0.0.1:4747.
   - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
 - `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
 - `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs and access (`read`, `act` or `ask`). The agent's own need `/approve`.
