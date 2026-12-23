@@ -14,6 +14,20 @@
   .scroll { flex: 1; overflow: auto; min-height: 0; padding: 4px 14px 12px; }
   .msg { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: #292929; white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.you { background: #3b2f1a; margin-left: 15%; }
+  .md { white-space: normal; }
+  .md > :first-child, .md li > :first-child { margin-top: 0; }
+  .md > :last-child, .md li > :last-child { margin-bottom: 0; }
+  .md p { margin: 8px 0; white-space: pre-line; }
+  .md h3 { margin: 14px 0 6px; font-size: 15px; }
+  .md ul, .md ol { margin: 8px 0; padding-left: 22px; }
+  .md li { margin: 4px 0; }
+  .md code { padding: 1px 4px; border-radius: 4px; background: #171717; font: 12.5px ui-monospace, monospace; }
+  .md .code { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: #171717; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+  .md table { display: block; overflow-x: auto; margin: 8px 0; border-collapse: collapse; overflow-wrap: normal; }
+  .md th, .md td { padding: 4px 8px; border: 1px solid #4a4a4a; text-align: left; vertical-align: top; }
+  .md blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid #555; }
+  .md hr { border: 0; border-top: 1px solid #4a4a4a; }
+  .md a { color: #9fd3ff; }
   .row { display: flex; gap: 8px; width: 100%; padding: 3px 6px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .row:hover { background: #2d2d2d; }
   .row.on { background: #4a3a1c; }
@@ -220,8 +234,116 @@ function follow(box, add) {
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
+// The model answers in Markdown. Turn the common parts into page elements. Built from textContent
+// like everything else here, so nothing in a message can add its own HTML.
+const FENCE = /^\s*(```+|~~~+)/, HEADING = /^(#{1,6})\s+(.*)/, RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const QUOTE = /^\s*>\s?/, ITEM = /^(\s*)([-*+]|\d+[.)])\s+/, TABLE_LINE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+function markdown(text) {
+  const out = document.createDocumentFragment(), lines = text.split("\n");
+  const isTable = i => lines[i].includes("|") && (lines[i + 1] ?? "").includes("|") && TABLE_LINE.test(lines[i + 1]);
+  const startsBlock = i => [FENCE, HEADING, RULE, QUOTE, ITEM].some(r => r.test(lines[i])) || isTable(i);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (FENCE.test(line)) {
+      const fence = line.match(FENCE)[1], code = [];
+      for (i++; i < lines.length && !(lines[i].trim().startsWith(fence)); i++) code.push(lines[i]);
+      i++; // the closing fence
+      out.append(el("pre", "code", code.join("\n")));
+    } else if (HEADING.test(line)) {
+      out.append(inline(el("h3", "", ""), line.match(HEADING)[2]));
+      i++;
+    } else if (RULE.test(line)) {
+      out.append(el("hr", "", ""));
+      i++;
+    } else if (QUOTE.test(line)) {
+      const quoted = [];
+      for (; i < lines.length && QUOTE.test(lines[i]); i++) quoted.push(lines[i].replace(QUOTE, ""));
+      const quote = el("blockquote", "", "");
+      quote.append(markdown(quoted.join("\n")));
+      out.append(quote);
+    } else if (ITEM.test(line)) {
+      i = list(out, lines, i);
+    } else if (isTable(i)) {
+      const table = el("table", "", "");
+      const cells = l => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/);
+      const addLine = (l, tag) => {
+        const tr = el("tr", "", "");
+        for (const cell of cells(l)) tr.append(inline(el(tag, "", ""), cell.trim()));
+        table.append(tr);
+      };
+      addLine(line, "th");
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) addLine(lines[i], "td");
+      out.append(table);
+    } else {
+      const words = [line];
+      for (i++; i < lines.length && lines[i].trim() && !startsBlock(i); i++) words.push(lines[i]);
+      out.append(inline(el("p", "", ""), words.join("\n")));
+    }
+  }
+  return out;
+}
+
+// Add the list starting at line i, and return the line after it. Anything indented under an item
+// belongs to that item, so it goes through `markdown` again: that is how lists nest.
+function list(out, lines, i) {
+  const [, indent, marker] = lines[i].match(ITEM);
+  const ordered = /\d/.test(marker);
+  const box = el(ordered ? "ol" : "ul", "", "");
+  if (ordered) box.start = parseInt(marker);
+  const spaces = l => l.length - l.trimStart().length;
+  while (i < lines.length) {
+    const item = lines[i].match(ITEM);
+    if (!item || item[1].length > indent.length + 1 || item[1].length < indent.length || /\d/.test(item[2]) !== ordered) break;
+    const inside = [lines[i].slice(item[0].length)];
+    for (i++; i < lines.length; i++) {
+      const next = lines[i].trim() ? i : i + 1; // look past one blank line
+      if (next >= lines.length || !lines[next].trim() || spaces(lines[next]) <= item[1].length + (next > i ? 0 : 1)) break;
+      inside.push(lines[i].slice(Math.min(item[0].length, spaces(lines[i]))));
+    }
+    const li = el("li", "", "");
+    li.append(markdown(inside.join("\n")));
+    box.append(li);
+    if (i < lines.length && !lines[i].trim() && ITEM.test(lines[i + 1] ?? "")) i++; // a blank line between items
+  }
+  out.append(box);
+  return i;
+}
+
+// Bold, italic, `code` and links inside a line.
+function inline(parent, text) {
+  const pattern = /(`+)(.+?)\1(?!`)|\*\*(.+?)\*\*(?!\*)|(?<![\w*])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?![\s_])([^_\n]+?)(?<!\s)_(?!\w)|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|\\([\\`*_\[\]#|])/gs;
+  let end = 0;
+  for (const m of text.matchAll(pattern)) {
+    parent.append(text.slice(end, m.index));
+    end = m.index + m[0].length;
+    if (m[1]) parent.append(el("code", "", m[2]));
+    else if (m[3]) parent.append(inline(el("strong", "", ""), m[3]));
+    else if (m[4] ?? m[5]) parent.append(inline(el("em", "", ""), m[4] ?? m[5]));
+    else if (m[6]) {
+      const link = inline(el("a", "", ""), m[6]);
+      link.href = m[7];
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      parent.append(link);
+    } else parent.append(m[8]); // an escaped character, like \*
+  }
+  parent.append(text.slice(end));
+  return parent;
+}
+
+// One chat bubble. Yours stays exactly as you typed it.
+function bubble(entry) {
+  if (entry.who === "you") return el("div", "msg you", entry.text);
+  const box = el("div", "msg md", "");
+  box.append(markdown(entry.text));
+  return box;
+}
+
 function draw(entry) {
-  if (entry.chat) follow($("chat"), () => $("chat").append(el("div", "msg " + (entry.who === "you" ? "you" : ""), entry.text)));
+  if (entry.chat) follow($("chat"), () => $("chat").append(bubble(entry)));
   follow($("timeline"), () => addRow($("timeline"), entry.who, entry.label, entry.hint ?? entry.text.slice(0, 120), entry.text, entry.inner));
 }
 

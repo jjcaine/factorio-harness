@@ -4,18 +4,18 @@ An AI agent you chat with while you play Factorio. It can look at your game, mar
 
 I'm building it in public to learn how agent harnesses work, one piece at a time. Factorio stands in for any live system an agent might help run. It's written in Rust, with [nanocode](https://github.com/nanocodexyz/nanocode) as a library.
 
-**Status (2026-12-23): early.** Chat, the web page and the game tools work in a real game. The agent has written its first tool that's in use, `nearby_resources`.
+**Status (2026-12-23): early.** Chat, the web page and the game tools work in a real game. The agent has written two of the tools in use, `nearby_resources` and `available_recipes`.
 
 ## What it can do
 
 | | Tools | Asks you first? |
 |---|---|---|
-| **Read the game** | `evolution` (how strong the biters are), `position` (where online players are standing), `nearby_resources` (the closest ore patches; written by the agent) | No |
+| **Read the game** | `evolution` (how strong the biters are), `position` (where online players are standing), `nearby_resources` (the closest ore patches and water), `available_recipes` (what a player has unlocked). The agent wrote the last two | No |
 | **Act in the game** | `mark` and `unmark` (map tags) | No, they can be undone |
 | | `say` (post to game chat) | Yes, every time |
 | **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool` (write a new game tool) | Yes, before each new version can run |
 
-Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what inputs it takes, and whether it reads the game, acts on it, or asks you first.
+[`docs/tools.md`](docs/tools.md) always has the current list. Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what inputs it takes, and whether it reads the game, acts on it, or asks you first.
 
 Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
 
