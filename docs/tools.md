@@ -20,6 +20,13 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 
 > Place a tag on the map, shown as `[agent] <text>` (text max 100 characters). Returns the tag's id; `unmark` needs it to remove the tag. For a player's own location, call `position` first.
 
+### `nearby_resources(planet: string, limit?: integer)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/nearby_resources.lua`](../tools/nearby_resources.lua)
+
+> Finds nearby resource patches and ranks them by distance from the player
+
 ### `position()`
 
 - **Access:** read: looks at the game, changes nothing
