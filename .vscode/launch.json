@@ -4,12 +4,12 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "ask (chat loop)",
+      "name": "agent (chat loop)",
       "type": "lldb",
       "request": "launch",
       "cargo": {
-        "args": ["build", "--example", "ask"],
-        "filter": { "name": "ask", "kind": "example" }
+        "args": ["build", "--bin", "factorio-harness"],
+        "filter": { "name": "factorio-harness", "kind": "bin" }
       },
       "args": [],
       "cwd": "${workspaceFolder}",

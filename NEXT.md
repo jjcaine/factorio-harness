@@ -1,4 +1,4 @@
-**Next: refactor `examples/ask.rs` into `src/` with no behaviour change, then generate `docs/tools.md` (every tool, its inputs, whether it reads, acts or needs approval).**
+**Next: John looks over the new `src/` layout, then generate `docs/tools.md` (every tool, its inputs, whether it reads, acts or needs approval).**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -7,11 +7,12 @@
 - First action: `say(message)` posts to game chat after John types `y`; every proposal is logged to `data/actions.jsonl` (2026-12-20).
 - Undo: `position()`, `mark(planet, x, y, text)` and `unmark(id)` in `examples/ask.rs`. No approval, because a tag can be removed. John marked and unmarked "Oh hi mark" through the chat (2026-12-22).
 - Self-made tools: the agent looks up the Factorio API (`api_docs`), proposes a Lua tool (`propose_tool`), and can run it (`run_tool`) only after a human types `/approve <name>`, which commits it to `tools/`. Tested without the model; not yet tried in a real chat (2026-12-22).
+- Refactor: `examples/ask.rs` became the main program, split by job into `src/`. Start it with `cargo run`. Older entries above still say `examples/ask.rs` (2026-12-22).
 
 ## Parked (not now)
 - Strategy: John develops it with the agent; later the agent works out its own, which could serve as an eval (the game keeps score: science per minute, time to the next research, deaths).
 - If `gpt-6-luna` writes poor Lua, use a stronger model just for writing tools.
-- Tests for `examples/ask.rs` (2026-12-22). Start with `lua_escape` and `check_planet`: free, no game needed. A live mark/unmark test needs the tool bodies moved into plain functions, because `#[nanocode::tool]` makes them uncallable.
+- Tests (2026-12-22). Start with `lua_escape` and `check_planet`: free, no game needed. A live mark/unmark test needs the tool bodies moved into plain functions, because `#[nanocode::tool]` makes them uncallable.
 - A tool that lists the agent's tags: after a restart the model no longer knows their ids, so it can't `unmark` them.
 - The central approval gate (punted 2026-12-22, until it bites us): move approval out of the tools to one place, with one approval pending at a time (Code Mode hands control back after ~31s while `say` waits). Cheapest way in: our own `gated(tool)` wrapper plus a lock. nanocode's "holds" are the only option where the model truly waits, but they aren't exported from the `nanocode` crate.
 - Resume a chat session across runs (`runtime.open_session(id)`, as in `examples/resume.rs`). Decide how to pick the session and when to start fresh; old answers go stale.

@@ -1,38 +1,110 @@
-use nanocode::codex::{auth::OpenAiAuth, transport::ResponsesGateway};
-use nanocode::{Codex, Model, Nanocode, OpenAi, Tools};
+//! Chat with the game in plain English, in a side terminal while you play.
+//! cargo run                              (then type; empty line or Ctrl-D quits)
+//! cargo run -- "what's my evolution?"    (that question first, then keep chatting)
+//!
+//! This file starts the agent and runs the chat loop. `mod x;` pulls in src/x.rs.
+mod audit;
+mod docs;
+mod game_tools;
+mod rcon;
+mod self_tools;
+mod setup;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+use audit::SESSION_ID;
+use docs::api_docs;
+use game_tools::{evolution, mark, position, say, unmark};
+use nanocode::agent::events::AgentEventKind;
+use nanocode::{Codex, Model, Tools};
+use self_tools::{approve, list_tools, propose_tool, run_tool};
+use setup::{Result, data_dir};
 
 fn main() -> Result<()> {
-    // nanocode runs on its own executor, not Tokio
-    let executor = nanocode_executor::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    executor.block_on(run())
+    // Model traces: nanocode logs every turn (prompt, what the model was sent, what it said,
+    // tool arguments and results). Installing this collects those logs into one JSON line each,
+    // appended to data/traces/ask.jsonl. Keep that file open in a VS Code tab to watch it grow.
+    // `_trace_guard` must stay alive until main ends; dropping it flushes the last lines.
+    let dir = data_dir();
+    let _trace_guard = nanocode_observability::ObservabilityBuilder::new("factorio-harness", "0.1.0")
+        .format(nanocode_observability::LogFormat::Json)
+        .output(nanocode_observability::LogOutput::File(format!("{dir}/traces/ask.jsonl").into()))
+        .install()?;
+
+    setup::exec(async {
+        let tools = Tools::builder()
+            .without_defaults() // no file/shell/web tools: only our tools below
+            .tool(evolution)
+            .tool(position)
+            .tool(say)
+            .tool(mark)
+            .tool(unmark)
+            .tool(api_docs)
+            .tool(list_tools)
+            .tool(propose_tool)
+            .tool(run_tool)
+            .build()?;
+        let runtime = setup::runtime(tools)?.build_async().await?;
+        // One agent for the whole chat, so it remembers earlier turns.
+        let (agent, mut events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
+        eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());
+        SESSION_ID.set(agent.session_id().to_string()).ok();
+
+        // A question on the command line becomes the first message.
+        let mut question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+        loop {
+            if question.is_empty() {
+                eprint!("> ");
+                // Read the keyboard on a background thread so this one stays free (see devlog).
+                let line = nanocode::platform::spawn_blocking(|| {
+                    let mut s = String::new();
+                    std::io::stdin().read_line(&mut s).map(|_| s)
+                })
+                .await??;
+                question = line.trim().to_string();
+                if question.is_empty() {
+                    break; // empty line, or Ctrl-D (which reads as nothing)
+                }
+            }
+
+            // `/approve <name>` is handled here, by the harness. The model only hears about it after.
+            if let Some(name) = question.strip_prefix("/approve") {
+                let name = name.trim().to_string();
+                if let Err(e) = approve(&name) {
+                    eprintln!("not approved: {e}\n");
+                    question.clear();
+                    continue;
+                }
+                question = format!("[harness] A human approved the tool `{name}`. Run it now if it helps with what they asked.");
+            }
+
+            // Print tool calls and results while we wait for the model's answer.
+            let mut result = std::pin::pin!(agent.prompt(question.as_str()).await?.result());
+            let result = loop {
+                nanocode_sync::select! {
+                    Some(event) = events.recv() => show(&event.kind, event.payload.get()),
+                    r = &mut result => break r?,
+                }
+            };
+            println!("{}\n", result.final_message());
+            question.clear(); // next time round, ask the keyboard
+        }
+
+        agent.flush().await?; // make sure the last turn is saved
+        runtime.shutdown().await?;
+        Ok(())
+    })
 }
 
-async fn run() -> Result<()> {
-    dotenvy::from_filename(".env.local").ok();
-
-    // Gateway-specific part: route Codex through OpenRouter
-    let openai = OpenAi::builder(OpenAiAuth::api_key(std::env::var("OPENROUTER_API_KEY")?))
-        .responses_gateway(ResponsesGateway::openrouter().app_title("factorio-harness"))
-        .model(Model::Luna)
-        .build()?;
-
-    // Everything below works the same for any gateway
-    let runtime = Nanocode::builder()
-        .openai(openai)
-        .tools(Tools::builder().without_defaults().build()?)
-        .without_cua()
-        .runner_management(false)
-        .build_async()
-        .await?;
-
-    let (agent, _events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
-    let turn = agent.prompt("Reply with one sentence about gateways.").await?;
-    println!("{}", turn.result().await?.final_message());
-
-    runtime.shutdown().await?;
-    Ok(())
+/// Print each tool call and result in full (copied from examples/brain.rs).
+fn show(kind: &AgentEventKind, raw: &str) {
+    let label = match kind {
+        AgentEventKind::ToolCall => "\x1b[36m━━ TOOL CALL ━━\x1b[0m",
+        AgentEventKind::ToolResult => "\x1b[32m━━ TOOL RESULT ━━\x1b[0m",
+        AgentEventKind::RunError => "\x1b[31m━━ ERROR ━━\x1b[0m",
+        _ => return,
+    };
+    let pretty = serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|v| serde_json::to_string_pretty(&v).ok())
+        .unwrap_or_else(|| raw.to_owned());
+    eprintln!("{label}\n{pretty}\n");
 }
