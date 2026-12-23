@@ -61,15 +61,6 @@ Inputs:
 - planet (string): no explanation
 - limit (integer, optional): no explanation
 
-### `position()`
-
-- **Access:** read: looks at the game, changes nothing
-- **Code:** [`tools/position.lua`](../tools/position.lua)
-
-> Where each online player's character is standing right now. Call it again whenever you need a position; players move.
->
-> Returns: JSON [{name, planet, x, y}], one per online player, in whole tiles. +x is east, +y is south. If no one is on, the text "nobody is online". It's where the character's body is, even if the player is looking at another part of the map.
-
 ### `say(message: string)`
 
 - **Access:** ask: changes the game, and a human says yes every time
