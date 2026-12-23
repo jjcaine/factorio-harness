@@ -7,7 +7,7 @@ use crate::rcon::{lua_escape, run_lua};
 use crate::setup::{data_dir, shorten};
 
 /// The repo's folder. `env!` is filled in when the program is compiled.
-const REPO: &str = env!("CARGO_MANIFEST_DIR");
+pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Tool names become file names, so only allow a-z, 0-9 and _. This also rules out "../".
 fn check_name(name: &str) -> Result<(), String> {
@@ -21,7 +21,16 @@ fn check_name(name: &str) -> Result<(), String> {
     description = "List the approved Lua tools you can run with `run_tool`, with what each does. Check here before saying you can't answer something about the game."
 )]
 pub async fn list_tools() -> std::io::Result<String> {
-    let mut lines = Vec::new();
+    let lines: Vec<String> = lua_tools()?.into_iter().map(|(name, description)| format!("{name}: {description}")).collect();
+    if lines.is_empty() {
+        return Ok("no approved tools yet; use propose_tool to write one".to_string());
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Every approved Lua tool as (name, description), sorted by name.
+pub fn lua_tools() -> std::io::Result<Vec<(String, String)>> {
+    let mut found = Vec::new();
     if let Ok(files) = std::fs::read_dir(format!("{REPO}/tools")) {
         for file in files {
             let path = file?.path();
@@ -29,15 +38,12 @@ pub async fn list_tools() -> std::io::Result<String> {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let lua = std::fs::read_to_string(&path)?;
                 // The first line of every tool file is its description, as a Lua comment.
-                lines.push(format!("{name}: {}", lua.lines().next().unwrap_or("").trim_start_matches("-- ")));
+                found.push((name, lua.lines().next().unwrap_or("").trim_start_matches("-- ").to_string()));
             }
         }
     }
-    if lines.is_empty() {
-        return Ok("no approved tools yet; use propose_tool to write one".to_string());
-    }
-    lines.sort();
-    Ok(lines.join("\n"))
+    found.sort();
+    Ok(found)
 }
 
 #[nanocode::tool(
@@ -88,7 +94,7 @@ fn run_approved(name: &str, args: &str) -> Result<String, String> {
 }
 
 /// `/approve <name>`: only the chat loop calls this, when a human types it. It is not a tool, so
-/// the model can't. Installs the proposed file and commits just that file.
+/// the model can't. Installs the proposed file, refreshes docs/tools.md and commits those two files.
 pub fn approve(name: &str) -> Result<(), String> {
     check_name(name)?;
     let proposed = format!("{}/proposed/{name}.lua", data_dir());
@@ -100,9 +106,12 @@ pub fn approve(name: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     audit("approve_tool", &serde_json::json!({ "name": name, "file": file }), Some(true), "/approve", &Ok("installed".to_string()));
 
+    if let Err(e) = crate::tools_page::write() {
+        eprintln!("\x1b[31mWARNING: could not refresh docs/tools.md: {e}\x1b[0m");
+    }
     let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(REPO).args(args).status().is_ok_and(|s| s.success());
     let message = format!("tool: {name} (written by the agent, approved by a human)");
-    if git(&["add", "--", &installed]) && git(&["commit", "--quiet", "-m", &message, "--", &installed]) {
+    if git(&["add", "--", &installed, "docs/tools.md"]) && git(&["commit", "--quiet", "-m", &message, "--", &installed, "docs/tools.md"]) {
         eprintln!("approved: {installed} is installed and committed\n");
     } else {
         eprintln!("\x1b[31mWARNING: {installed} is installed, but git could not commit it\x1b[0m\n");

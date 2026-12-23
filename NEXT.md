@@ -1,4 +1,4 @@
-**Next: John looks over the new `src/` layout, then generate `docs/tools.md` (every tool, its inputs, whether it reads, acts or needs approval).**
+**Next: get the agent to propose a tool when it has none that fits. Asked "what's broken in my factory?", it checked `list_tools`, found none and gave up (2026-12-22).**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -8,6 +8,7 @@
 - Undo: `position()`, `mark(planet, x, y, text)` and `unmark(id)` in `examples/ask.rs`. No approval, because a tag can be removed. John marked and unmarked "Oh hi mark" through the chat (2026-12-22).
 - Self-made tools: the agent looks up the Factorio API (`api_docs`), proposes a Lua tool (`propose_tool`), and can run it (`run_tool`) only after a human types `/approve <name>`, which commits it to `tools/`. Tested without the model; not yet tried in a real chat (2026-12-22).
 - Refactor: `examples/ask.rs` became the main program, split by job into `src/`. Start it with `cargo run`. Older entries above still say `examples/ask.rs` (2026-12-22).
+- Docs for humans: `docs/tools.md` is generated from the tool definitions (`cargo run -- --docs`, and after every `/approve`); the architecture overview is at the top of `src/main.rs` (2026-12-22).
 
 ## Parked (not now)
 - Strategy: John develops it with the agent; later the agent works out its own, which could serve as an eval (the game keeps score: science per minute, time to the next research, deaths).

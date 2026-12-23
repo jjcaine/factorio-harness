@@ -2,13 +2,37 @@
 //! cargo run                              (then type; empty line or Ctrl-D quits)
 //! cargo run -- "what's my evolution?"    (that question first, then keep chatting)
 //!
-//! This file starts the agent and runs the chat loop. `mod x;` pulls in src/x.rs.
+//! cargo run -- --docs                    (rewrite docs/tools.md, the list of tools, and quit)
+//! cargo doc --open --no-deps --document-private-items    (browse the code's own docs)
+//!
+//! # How it fits together
+//!
+//! 1. You type a question. The chat loop in this file sends it to the model through OpenRouter.
+//! 2. The model calls tools. nanocode runs them, and `show` prints each call and result.
+//! 3. Tools that touch the game send Lua through `rcon`, the only file that talks to Factorio.
+//! 4. Actions, proposals and approvals are logged by `audit` to data/actions.jsonl.
+//! 5. The model answers, and the loop waits for your next message.
+//!
+//! When no tool fits, the model can draft one in Lua. Drafts wait in data/proposed/. Your
+//! `/approve <name>` is caught in this file, before the model sees it, and moves the draft to tools/.
+//!
+//! # The files
+//!
+//! - `main`: starts the agent, runs the chat loop, catches `/approve`. `build_tools` lists every tool.
+//! - `game_tools`: the built-in game tools.
+//! - `self_tools`: Lua tools the agent writes: propose, approve, list, run.
+//! - `docs`: `api_docs`, the agent's search of the Factorio API.
+//! - `tools_page`: writes docs/tools.md.
+//! - `rcon`: talks to the game.
+//! - `audit`: the action log.
+//! - `setup`: the executor, `.env.local`, the OpenRouter client, small helpers.
 mod audit;
 mod docs;
 mod game_tools;
 mod rcon;
 mod self_tools;
 mod setup;
+mod tools_page;
 
 use audit::SESSION_ID;
 use docs::api_docs;
@@ -18,7 +42,29 @@ use nanocode::{Codex, Model, Tools};
 use self_tools::{approve, list_tools, propose_tool, run_tool};
 use setup::{Result, data_dir};
 
+/// Every tool the agent has. A tool that isn't listed here doesn't exist for the model.
+fn build_tools() -> Result<Tools> {
+    Ok(Tools::builder()
+        .without_defaults() // no file/shell/web tools: only our tools below
+        .tool(evolution)
+        .tool(position)
+        .tool(say)
+        .tool(mark)
+        .tool(unmark)
+        .tool(api_docs)
+        .tool(list_tools)
+        .tool(propose_tool)
+        .tool(run_tool)
+        .build()?)
+}
+
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--docs") {
+        tools_page::write()?;
+        println!("wrote docs/tools.md");
+        return Ok(());
+    }
+
     // Model traces: nanocode logs every turn (prompt, what the model was sent, what it said,
     // tool arguments and results). Installing this collects those logs into one JSON line each,
     // appended to data/traces/ask.jsonl. Keep that file open in a VS Code tab to watch it grow.
@@ -30,19 +76,7 @@ fn main() -> Result<()> {
         .install()?;
 
     setup::exec(async {
-        let tools = Tools::builder()
-            .without_defaults() // no file/shell/web tools: only our tools below
-            .tool(evolution)
-            .tool(position)
-            .tool(say)
-            .tool(mark)
-            .tool(unmark)
-            .tool(api_docs)
-            .tool(list_tools)
-            .tool(propose_tool)
-            .tool(run_tool)
-            .build()?;
-        let runtime = setup::runtime(tools)?.build_async().await?;
+        let runtime = setup::runtime(build_tools()?)?.build_async().await?;
         // One agent for the whole chat, so it remembers earlier turns.
         let (agent, mut events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
         eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());

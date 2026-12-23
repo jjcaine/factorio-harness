@@ -33,7 +33,8 @@ Long-term direction, for context only, and not to build toward unprompted: read-
 - `src/`: the agent. `cargo run` starts the chat.
   - `main.rs`: startup, the chat loop, `/approve`. `setup.rs`: executor, `.env.local`, OpenRouter client, small helpers.
   - `rcon.rs`: talking to the game. `game_tools.rs`: the built-in tools. `docs.rs`: `api_docs`.
-  - `self_tools.rs`: Lua tools the agent proposes and runs. `audit.rs`: the action log.
+  - `self_tools.rs`: Lua tools the agent proposes and runs. `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
+- `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
 - `tools/`: Lua tools written by the agent, each approved by a human with `/approve`.
 - `examples/`: the nanocode tour John ran: `tools`, `events`, `resume`, `code_mode`, `chat`, `brain`/`hand` (remote hands). `examples/common/mod.rs` holds the shared setup: the executor, `.env.local` loading and the OpenRouter client.
 - `devlog/`: the daily story.
