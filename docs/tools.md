@@ -11,21 +11,43 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 - **Access:** read: looks at the game, changes nothing
 - **Code:** [`tools/available_recipes.lua`](../tools/available_recipes.lua)
 
-> Lists recipes enabled for a player's force with ingredients and products
+> Lists recipes enabled for a player's force, including each recipe's ingredients and products; omits parameter placeholder recipes.
+>
+> Returns: JSON {player, total, shown, recipes: [{name, ingredients, products}]}. Recipe ingredient and product entries include their API fields such as type, name, amount or amount_min/amount_max, and probabilities. Recipes are sorted by name. total counts all enabled non-placeholder recipes; shown is the number returned. If shown < total, results were cut at limit.
+
+Inputs:
+
+- player (string, optional): exact player name; omit only when exactly one player is online.
+- limit (integer, optional): maximum recipes to return, from 1 to 100 (default 50).
 
 ### `evolution(planet: string)`
 
 - **Access:** read: looks at the game, changes nothing
 - **Code:** [`tools/evolution.lua`](../tools/evolution.lua)
 
-> Read the enemy evolution factor (0 to 1) on a planet. Higher means stronger biters. Planet names are lowercase, e.g. nauvis.
+> Read how far enemies have evolved on a planet. Use it to judge how strong the biters are now.
+>
+> Returns: one number from 0 to 1, the evolution factor. Higher means stronger enemies; 0.07 is usually said as 7%.
+
+Inputs:
+
+- planet (string): lowercase planet name, e.g. nauvis; it must exist in this game already
 
 ### `mark(planet: string, x: number, y: number, text: string)`
 
 - **Access:** act: changes the game without asking
 - **Code:** [`tools/mark.lua`](../tools/mark.lua)
 
-> Place a tag on the map, shown as `[agent] <text>` (text max 100 characters). Returns the tag's id; `unmark` needs it to remove the tag. For a player's own location, call `position` first.
+> Place a tag on the map, shown as `[agent] <text>`, to point a human at a spot. For a player's own location, call `position` first.
+>
+> Returns: the text "tag placed, id N". Keep the id: `unmark` needs it to remove the tag. Fails if that part of the map is unexplored.
+
+Inputs:
+
+- planet (string): lowercase planet name, e.g. nauvis
+- x (number): tiles; +x is east
+- y (number): tiles; +y is south
+- text (string): what the tag says, 1 to 100 characters; `[agent]` is added for you
 
 ### `nearby_resources(planet: string, limit?: integer)`
 
@@ -34,19 +56,32 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 
 > Maps resources and water within 250 tiles; limit caps deposits returned (default 12), water capped at 4
 
+Inputs:
+
+- planet (string): no explanation
+- limit (integer, optional): no explanation
+
 ### `position()`
 
 - **Access:** read: looks at the game, changes nothing
 - **Code:** [`tools/position.lua`](../tools/position.lua)
 
-> Where each online player's character is standing right now: name, planet, x, y. +x is east, +y is south. Call it again whenever you need a position; players move.
+> Where each online player's character is standing right now. Call it again whenever you need a position; players move.
+>
+> Returns: JSON [{name, planet, x, y}], one per online player, in whole tiles. +x is east, +y is south. If no one is on, the text "nobody is online". It's where the character's body is, even if the player is looking at another part of the map.
 
 ### `say(message: string)`
 
 - **Access:** ask: changes the game, and a human says yes every time
 - **Code:** [`tools/say.lua`](../tools/say.lua)
 
-> Post a short message (max 200 characters) to the in-game chat, shown as `[agent] <message>`. A human must approve every call; it can't be undone. If they decline, don't retry or rephrase: tell them and ask what they want.
+> Post a short message to the in-game chat, which everyone online sees as `[agent] <message>`. A human must approve every call; it can't be undone. If they decline, don't retry or rephrase: tell them and ask what they want.
+>
+> Returns: the text "posted to game chat". If a human said no, it fails with "declined by a human" and their reason.
+
+Inputs:
+
+- message (string): what to say, 1 to 200 characters; `[agent]` is added for you
 
 ### `unmark(id: integer)`
 
@@ -54,6 +89,12 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 - **Code:** [`tools/unmark.lua`](../tools/unmark.lua)
 
 > Remove a map tag that `mark` placed, by its id. Refuses tags that don't start with `[agent]`: those belong to a human.
+>
+> Returns: the text "tag N removed". Fails if there is no tag with that id, or a human placed it.
+
+Inputs:
+
+- id (integer): the id that `mark` returned
 
 ## Harness tools
 
@@ -66,12 +107,27 @@ Written in Rust, in `src/`. They never touch the game.
 ### `propose_tool`
 
 > Write a new game tool, or a new version of an existing one (same name). Writing the tools you're missing is your job: if no tool answers a question about the game, don't say you can't and don't ask for screenshots. Look up the API with `api_docs`, then propose a tool in the same turn. It can't run until a human approves it, so after proposing, stop and tell them what it does.
+>
 > 
+>
 > `name`: a-z, 0-9, _, starting with a letter. `lua`: the whole file. It must start with these comment lines:
-> -- description: one line, saying what it answers
-> -- input: planet string
-> -- input: limit integer optional
+>
+> -- description: Lists the recipes a player has unlocked. Use it to check what they can make now.
+>
+> -- input: player string optional - player name; required unless exactly one player is online
+>
+> -- input: limit integer optional - most recipes to return, 1 to 100 (default 50)
+>
+> -- returns: JSON {player, total, shown, recipes: [{name, ingredients: [{name, amount}]}]}, sorted by name.
+>
+> -- returns: If shown < total, the list was cut.
+>
 > -- access: read
-> Use one `input` line per input (string, number, integer or boolean), or none. `access` is `read` if it changes nothing, `act` if it changes the game in a way that can be undone, `ask` if a human should confirm every call. Prefer read.
+>
 > 
+>
+> These comments are all you will know about the tool when you use it later, in a chat where you can't see the code. `description`: what it answers, when to use it, and anything it leaves out. `input`: one line each (string, number, integer or boolean), or none; say what it means, its default and limits, and when an optional one is needed. `returns`: the exact shape and field names; units; what coordinates point at (a center? the closest tile?); how results are sorted and cut; what an empty result means. Be complete, not long. Each comment is one line, but `returns` can be repeated. `access` is `read` if it changes nothing, `act` if it changes the game in a way that can be undone, `ask` if a human should confirm every call. Prefer read.
+>
+> 
+>
 > The Lua runs inside the game. Inputs are in the table `args`. Answer with `rcon.print(...)`, using `helpers.table_to_json(...)` for tables. Fail with `error("why", 0)`. Keep output short: group, rank and limit. For speeds, recipes and ratios, read `prototypes` and calculate; don't use numbers from memory. +y is south.
