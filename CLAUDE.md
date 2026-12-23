@@ -7,7 +7,7 @@ An agent harness that plays Factorio (Space Age, enemies on) alongside John, bui
 ## How to work with John (this matters more than anything else here)
 
 - **John directs. Never build ahead of him.** Change only what he asked for. If you spot a problem, including an urgent one like a secret about to be committed, say so at the top of your reply and ask. Don't fix it unasked. v0 was torn down because the agent built faster than he could follow.
-- **One rung at a time** (see the ladder below). Each rung is a single readable file, and it ends with something he can use while playing. Ideas that come up mid-build go on the parked list in `NEXT.md`, not into the code.
+- **One rung at a time** (see the ladder below). Each rung is small enough to read in one sitting, and it ends with something he can use while playing. Ideas that come up mid-build go on the parked list in `NEXT.md`, not into the code.
 - **If a step adds a moving part** (a service, container, database, protocol or dependency), ask first. For design choices, show 2–3 options as a small table with a recommendation, then wait for his pick.
 - **He's new to Rust.** Explain the syntax he's looking at, briefly, as it comes up. Keep code plain: standard library first, explicit over clever.
 - **Make the agent visible.** Print every tool call, its input and its result.
@@ -19,14 +19,17 @@ An agent harness that plays Factorio (Space Age, enemies on) alongside John, bui
 
 ## The ladder
 
-| Rung | Build | What it gives in play |
-|---|---|---|
-| 1 | `examples/rcon.rs`: a plain RCON client (std only, no model) | Prints the evolution factor |
-| 2 | Wrap `rcon()` as one `#[nanocode::tool]`, printing calls like `examples/brain.rs` | Ask "what's my evolution?" in plain English |
-| 3 | A chat loop around it | A side terminal to chat with while playing |
-| 4+ | Chosen by John when he hits a question the agent can't answer | — |
+Rungs 1–3 (an RCON client, one tool, a chat loop) are done, and so is the loop that lets the agent write its own tools. `NEXT.md` has the full list under "Done".
 
-Long-term direction, for context only, and not to build toward unprompted: read-only game tools → actions → the harness proposing changes to itself (human approves, with rollback) → watchers that use no model → several agents. The full story is in `devlog/` and the tag `v0-archive`. Port pieces from v0 only when a rung needs them; never revive it wholesale.
+From here, **John picks each rung**, usually from something the agent couldn't do while he was playing. First ask who should build it:
+
+| What's missing | Who builds it |
+|---|---|
+| A game tool: something to read or do in Factorio | The agent, with `propose_tool`. John reviews it and types `/approve`. Don't write it for the agent unless John asks |
+| The harness: chat, approval, logging, docs, how tools are loaded | John and you, in `src/` |
+| The agent writes poor tools, or doesn't try | John and you: improve what it's told (the `propose_tool` description) or what it can look up (`api_docs`), rather than fixing its Lua by hand |
+
+Long-term direction, for context only, and not to build toward unprompted: the agent proposing changes to the harness itself (human approves, with rollback) → watchers that use no model → several agents. John also wants to work out strategy with the agent, and later use its own strategies as an eval. The full story is in `devlog/` and the tag `v0-archive`. Port pieces from v0 only when a rung needs them; never revive it wholesale.
 
 ## Layout
 
