@@ -1,4 +1,4 @@
-**Next: get the agent to propose a tool when it has none that fits. Asked "what's broken in my factory?", it checked `list_tools`, found none and gave up (2026-12-22).**
+**Next: ask "what's broken in my factory?" in a real chat, review the tool the agent proposes, and `/approve` it or ask for changes.**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -9,11 +9,14 @@
 - Self-made tools: the agent looks up the Factorio API (`api_docs`), proposes a Lua tool (`propose_tool`), and can run it (`run_tool`) only after a human types `/approve <name>`, which commits it to `tools/`. Tested without the model; not yet tried in a real chat (2026-12-22).
 - Refactor: `examples/ask.rs` became the main program, split by job into `src/`. Start it with `cargo run`. Older entries above still say `examples/ask.rs` (2026-12-22).
 - Docs for humans: `docs/tools.md` is generated from the tool definitions (`cargo run -- --docs`, and after every `/approve`); the architecture overview is at the top of `src/main.rs` (2026-12-22).
+- One kind of game tool: each is a Lua file in `tools/` with its description, inputs and access at the top. `list_tools` and `run_tool` are gone; approved tools appear to the model mid-chat (2026-12-22).
 
 ## Parked (not now)
+- The agent can't read the source of existing tools, so in a new chat it can't easily fix one it wrote earlier.
+- nanocode also gives the agent sub-agent tools (`spawn_agent` and others) we never asked for. Find out whether they can be turned off.
 - Strategy: John develops it with the agent; later the agent works out its own, which could serve as an eval (the game keeps score: science per minute, time to the next research, deaths).
 - If `gpt-6-luna` writes poor Lua, use a stronger model just for writing tools.
-- Tests (2026-12-22). Start with `lua_escape` and `check_planet`: free, no game needed. A live mark/unmark test needs the tool bodies moved into plain functions, because `#[nanocode::tool]` makes them uncallable.
+- Tests (2026-12-22). Start with `lua_escape`, `parse` and `check` in `src/`: free, no game needed. Game tools can now be tested live by calling `run` in `src/lua_tools.rs`, without the model.
 - A tool that lists the agent's tags: after a restart the model no longer knows their ids, so it can't `unmark` them.
 - The central approval gate (punted 2026-12-22, until it bites us): move approval out of the tools to one place, with one approval pending at a time (Code Mode hands control back after ~31s while `say` waits). Cheapest way in: our own `gated(tool)` wrapper plus a lock. nanocode's "holds" are the only option where the model truly waits, but they aren't exported from the `nanocode` crate.
 - Resume a chat session across runs (`runtime.open_session(id)`, as in `examples/resume.rs`). Decide how to pick the session and when to start fresh; old answers go stale.

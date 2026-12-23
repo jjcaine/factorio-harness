@@ -1,0 +1,108 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "How the agent works",
+  "description": "Follow one question from your keyboard to Factorio and back, then see how the agent writes its own tools.",
+  "isPrimary": true,
+  "steps": [
+    {
+      "title": "Start here",
+      "description": "This tour follows one question through the code:\n\n> mark where I'm standing as iron outpost\n\nYou type it, the model picks tools, Lua runs in Factorio, and a tag appears on your map. After that, it shows how the agent writes a new tool.\n\nThere are three layers:\n\n1. **The chat** (`src/main.rs`): you and the model\n2. **The tools** (`tools/*.lua`, run by `src/lua_tools.rs`): what the agent can do in the game\n3. **The game connection** (`src/rcon.rs`): the only file that talks to Factorio"
+    },
+    {
+      "file": "src/main.rs",
+      "pattern": "fn main\\(\\) -> Result<\\(\\)> \\{",
+      "title": "The program starts here",
+      "description": "`cargo run` calls this. If you pass `--docs`, it rewrites `docs/tools.md` and quits. Otherwise it starts the agent.\n\n`Result<()>` means \"this either works and returns nothing, or returns an error\"."
+    },
+    {
+      "file": "src/main.rs",
+      "pattern": "fn build_tools\\(\\) -> Result<Tools> \\{",
+      "title": "What the agent is allowed to do",
+      "description": "If a tool isn't added here, the model doesn't have it. There are two kinds:\n\n- **Harness tools**, in Rust: `api_docs` and `propose_tool`\n- **Game tools**: one for each file in `tools/`\n\n`without_defaults()` matters: it removes nanocode's own file, shell and web tools.\n\nThe last line adds `AddedLater`, which lets a tool you approve mid-chat work without a restart. (nanocode also adds a few of its own, such as `spawn_agent`. Turning those off is on the parked list.)"
+    },
+    {
+      "file": "src/main.rs",
+      "pattern": "let mut question = std::env::args\\(\\)",
+      "title": "The chat loop",
+      "description": "Your question comes from the command line the first time, then from the keyboard. An empty line quits.\n\nIt's one agent for the whole chat, so it remembers what you said earlier."
+    },
+    {
+      "file": "src/main.rs",
+      "pattern": "let mut result = std::pin::pin!",
+      "title": "Your question goes to the model",
+      "description": "`agent.prompt(...)` sends the question. The model can then call tools as many times as it needs before it answers.\n\n`select!` waits for two things at once: **the next event**, such as a tool call, which `show` prints, and **the final answer**, which ends this loop.\n\nFor our question, the model should call `position` first, then `mark`."
+    },
+    {
+      "file": "tools/position.lua",
+      "pattern": "-- description:",
+      "title": "The first tool: where are you?",
+      "description": "A whole tool in one file. The comments at the top are for the harness:\n\n- `description` is what the model reads when deciding whether to use it\n- `access: read` says it changes nothing\n\nThe rest is Lua that runs inside Factorio. `rcon.print(...)` is how it answers."
+    },
+    {
+      "file": "tools/mark.lua",
+      "pattern": "-- input: planet string",
+      "title": "The second tool: place the tag",
+      "description": "This one has inputs. Each `input` line becomes a field the model must fill in, and the Lua reads it as `args.planet`, `args.x` and so on.\n\n`access: act` means it changes the game without asking you first. The third kind, `ask`, waits for you to type `y` every time. See `tools/say.lua`.\n\n`error(\"...\", 0)` is how a tool says no. The model sees the message."
+    },
+    {
+      "file": "src/lua_tools.rs",
+      "pattern": "pub fn parse\\(",
+      "title": "Reading a tool file",
+      "description": "Turns those comment lines into a `LuaTool`: name, description, inputs and access. A file with something missing gets an error that says what to fix. When the agent writes a bad file, that message goes straight back to it.\n\nThe name check matters because names become file names, and because nanocode won't start with a name it doesn't like."
+    },
+    {
+      "file": "src/lua_tools.rs",
+      "pattern": "async fn run\\(name: &str",
+      "title": "Running a tool",
+      "description": "**The most important function in the repo.** Every game tool call goes through here:\n\n1. Load the file fresh, so edits work straight away\n2. Check the inputs\n3. If access is `ask`, wait for you to type `y`\n4. Send the Lua to the game\n5. Log it\n\nThe `?` after a call means \"if this failed, stop here and return the error\"."
+    },
+    {
+      "file": "src/lua_tools.rs",
+      "pattern": "run_lua\\(&format!",
+      "title": "Handing the inputs to Lua",
+      "description": "The model's inputs are sent as **data**, not pasted into the code. They become JSON, then a Lua table called `args`.\n\n`lua_escape` makes that safe. Without it, text containing a quote mark could end the string early and run as code in your game."
+    },
+    {
+      "file": "src/rcon.rs",
+      "pattern": "pub fn run_lua\\(",
+      "title": "Into the game",
+      "description": "Sends the Lua to Factorio over RCON, its remote console, and returns whatever the Lua printed.\n\nFactorio reports a Lua error as ordinary text, not as a failure, so this function looks for that text and turns it into a real error.\n\nThe functions above it build and read the raw network packets."
+    },
+    {
+      "file": "src/audit.rs",
+      "pattern": "pub fn audit\\(",
+      "title": "Writing it down",
+      "description": "Adds one line to `data/actions.jsonl` for each game tool call, proposal and approval: what was asked, whether you approved it, and what happened.\n\n`approved` is `null` when nobody was asked, so a `mark` never looks like something you approved.\n\nThat's the whole trip. The result goes back to the model, it answers, and the chat loop waits for you again."
+    },
+    {
+      "file": "src/self_tools.rs",
+      "pattern": "pub async fn propose_tool\\(",
+      "title": "When no tool fits: the agent writes one",
+      "description": "Say you ask \"what's broken in my factory?\". No tool does that, so the model looks up the Factorio API with `api_docs` (`src/docs.rs`), writes a Lua file and sends it here.\n\nThis checks the file (including for hidden characters that could disguise code), saves it to `data/proposed/` and prints it for you to read. Nothing in that folder can run.\n\nThe long description above is worth reading: it's where the agent learns how to write a tool. To change how it writes them, change that text."
+    },
+    {
+      "file": "src/main.rs",
+      "pattern": "question\\.strip_prefix\\(\"/approve\"\\)",
+      "title": "You approve it",
+      "description": "When you type `/approve <name>`, this catches it **before the model sees anything**. The model has no tool for approving, so it can't approve its own work.\n\nAfterwards the harness tells the model, in its own words, that the tool is ready and what inputs it takes."
+    },
+    {
+      "file": "src/self_tools.rs",
+      "pattern": "pub fn approve\\(",
+      "title": "What approving does",
+      "description": "Moves the file from `data/proposed/` to `tools/`, refreshes `docs/tools.md`, and commits those two files to git. It doesn't push.\n\nYour reading of the code is the real safety check. `access: read` is only what the file **says** about itself; nothing enforces it."
+    },
+    {
+      "file": "src/lua_tools.rs",
+      "pattern": "impl DynamicToolProvider for AddedLater",
+      "title": "It works without a restart",
+      "description": "nanocode asks this for the current list of tools. `catalog_revision` is a number that changes when the list does, so nanocode can tell something is new.\n\nNext time you start the agent, the tool loads like all the others."
+    },
+    {
+      "file": "docs/tools.md",
+      "pattern": "# The agent's tools",
+      "title": "Where to look next",
+      "description": "- **This page** lists every tool, exactly as the model sees it. It's generated by `src/tools_page.rs`.\n- **`src/setup.rs`** has the model connection and settings.\n- **`NEXT.md`** says what's done, next and parked.\n- **`devlog/`** explains why things are the way they are.\n\n**Try it:** run `cargo run`, ask \"mark where I'm standing as iron outpost\", and match what's printed to the stops on this tour."
+    }
+  ]
+}

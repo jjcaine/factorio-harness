@@ -70,6 +70,8 @@ dependencies = [
  "nanocode-executor",
  "nanocode-observability",
  "nanocode-sync",
+ "nanocode-tool-contracts",
+ "nanocode-tool-provider",
  "serde_json",
 ]
 

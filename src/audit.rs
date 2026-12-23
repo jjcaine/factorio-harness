@@ -1,4 +1,4 @@
-//! The action log: one line in data/actions.jsonl for everything the agent does or proposes.
+//! The action log: one line in data/actions.jsonl for every game tool call, proposal and approval.
 use crate::setup::data_dir;
 use std::io::Write;
 use std::sync::OnceLock;

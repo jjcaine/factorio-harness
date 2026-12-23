@@ -32,10 +32,11 @@ Long-term direction, for context only, and not to build toward unprompted: read-
 
 - `src/`: the agent. `cargo run` starts the chat.
   - `main.rs`: startup, the chat loop, `/approve`. `setup.rs`: executor, `.env.local`, OpenRouter client, small helpers.
-  - `rcon.rs`: talking to the game. `game_tools.rs`: the built-in tools. `docs.rs`: `api_docs`.
-  - `self_tools.rs`: Lua tools the agent proposes and runs. `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
+  - `rcon.rs`: talking to the game. `docs.rs`: `api_docs`.
+  - `lua_tools.rs`: turns each file in `tools/` into a tool the model can call. `self_tools.rs`: proposing and approving new ones.
+  - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
 - `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
-- `tools/`: Lua tools written by the agent, each approved by a human with `/approve`.
+- `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs and access (`read`, `act` or `ask`). The agent's own need `/approve`.
 - `examples/`: the nanocode tour John ran: `tools`, `events`, `resume`, `code_mode`, `chat`, `brain`/`hand` (remote hands). `examples/common/mod.rs` holds the shared setup: the executor, `.env.local` loading and the OpenRouter client.
 - `devlog/`: the daily story.
 - `.env.local` (gitignored): `OPENROUTER_API_KEY`, `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.

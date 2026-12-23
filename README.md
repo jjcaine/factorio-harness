@@ -4,18 +4,20 @@ An AI agent you chat with while you play Factorio. It can look at your game, mar
 
 I'm building it in public to learn how agent harnesses work, one piece at a time. Factorio stands in for any live system an agent might help run. It's written in Rust, with [nanocode](https://github.com/nanocodexyz/nanocode) as a library.
 
-**Status (2026-12-22): early.** Chat and the built-in tools work in a real game. The self-made tools are new: I've tested the parts, but the model hasn't written one in a real chat yet.
+**Status (2026-12-22): early.** Chat and the game tools work in a real game. The agent has proposed its first tool in a test, but none of its own are in use yet.
 
 ## What it can do
 
-| | Tools | Needs approval? |
+| | Tools | Asks you first? |
 |---|---|---|
 | **Read the game** | `evolution` (how strong the biters are), `position` (where online players are standing) | No |
 | **Act in the game** | `mark` and `unmark` (map tags) | No, they can be undone |
 | | `say` (post to game chat) | Yes, every time |
-| **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool`, `list_tools`, `run_tool` | Yes, once for each version of a tool |
+| **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool` (write a new game tool) | Yes, before each new version can run |
 
-Every tool call and its result is printed in your terminal. Actions, proposals and approvals are also logged to `data/actions.jsonl`.
+Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what inputs it takes, and whether it reads the game, acts on it, or asks you first.
+
+Every tool call and its result is printed in your terminal. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
 
 ## How it writes its own tools
 
@@ -57,20 +59,20 @@ The harness talks to the game through Lua console commands, and **those turn off
 
 ```
 you ──> main.rs (chat loop) ──> model, through OpenRouter
-             │                     │ calls tools
-             │ /approve            ▼
-             │          game_tools.rs   self_tools.rs   docs.rs
-             ▼                 │              │
-          tools/*.lua ─────────┼──────────────┤
-                               ▼              ▼
-                            rcon.rs ──> Factorio
+           │                       │ calls tools
+           │ /approve              ├──> docs.rs ─────> Factorio API docs
+           ▼                       ├──> self_tools.rs ──> drafts, waiting for you
+        tools/*.lua ──> lua_tools.rs <──┘
+                            │
+                            ▼
+                         rcon.rs ──> Factorio
 ```
 
 | Path | What's there |
 |---|---|
 | `src/` | The agent. Each file starts with a line saying what it's for |
 | [`docs/tools.md`](docs/tools.md) | Every tool the agent has, generated from the code |
-| `tools/` | Lua tools the agent wrote and a human approved. Appears with the first one |
+| `tools/` | The game tools, one Lua file each |
 | `examples/` | A tour of nanocode's features, one small program each |
 | `devlog/` | The story so far, day by day: what I built, decided and learned |
 | [`NEXT.md`](NEXT.md) | What's done, what's next and what's parked |

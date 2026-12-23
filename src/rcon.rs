@@ -26,7 +26,7 @@ fn receive(stream: &mut TcpStream) -> Result<(i32, String)> {
     Ok((id, body))
 }
 
-pub fn rcon(command: &str) -> Result<String> {
+fn rcon(command: &str) -> Result<String> {
     let address = std::env::var("FACTORIO_RCON_ADDR")?;
     let password = std::env::var("FACTORIO_RCON_PASSWORD")?;
     let mut stream = TcpStream::connect(address)?;
@@ -44,6 +44,9 @@ pub fn rcon(command: &str) -> Result<String> {
 /// check for it here and turn it into a real error.
 pub fn run_lua(lua: &str) -> std::result::Result<String, String> {
     let reply = rcon(&format!("/sc {lua}")).map_err(|e| e.to_string())?;
+    if let Some((_, why)) = reply.split_once("Cannot execute command. Error: ") {
+        return Err(why.trim().to_string());
+    }
     if reply.contains("Cannot execute command") {
         return Err(reply);
     }

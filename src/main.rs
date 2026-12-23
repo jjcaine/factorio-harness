@@ -10,17 +10,18 @@
 //! 1. You type a question. The chat loop in this file sends it to the model through OpenRouter.
 //! 2. The model calls tools. nanocode runs them, and `show` prints each call and result.
 //! 3. Tools that touch the game send Lua through `rcon`, the only file that talks to Factorio.
-//! 4. Actions, proposals and approvals are logged by `audit` to data/actions.jsonl.
+//! 4. Game tool calls, proposals and approvals are logged by `audit` to data/actions.jsonl.
 //! 5. The model answers, and the loop waits for your next message.
 //!
-//! When no tool fits, the model can draft one in Lua. Drafts wait in data/proposed/. Your
-//! `/approve <name>` is caught in this file, before the model sees it, and moves the draft to tools/.
+//! Every game tool is a Lua file in tools/. When none fits, the model drafts a new one, which waits in
+//! data/proposed/. Your `/approve <name>` is caught in this file, before the model sees it. It moves
+//! the draft to tools/, and the model can use it from its next turn.
 //!
 //! # The files
 //!
 //! - `main`: starts the agent, runs the chat loop, catches `/approve`. `build_tools` lists every tool.
-//! - `game_tools`: the built-in game tools.
-//! - `self_tools`: Lua tools the agent writes: propose, approve, list, run.
+//! - `lua_tools`: reads the Lua files in tools/, shows them to the model, checks inputs and runs them.
+//! - `self_tools`: how the agent proposes a tool and a human approves it.
 //! - `docs`: `api_docs`, the agent's search of the Factorio API.
 //! - `tools_page`: writes docs/tools.md.
 //! - `rcon`: talks to the game.
@@ -28,7 +29,7 @@
 //! - `setup`: the executor, `.env.local`, the OpenRouter client, small helpers.
 mod audit;
 mod docs;
-mod game_tools;
+mod lua_tools;
 mod rcon;
 mod self_tools;
 mod setup;
@@ -36,26 +37,24 @@ mod tools_page;
 
 use audit::SESSION_ID;
 use docs::api_docs;
-use game_tools::{evolution, mark, position, say, unmark};
+use lua_tools::AddedLater;
 use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
-use self_tools::{approve, list_tools, propose_tool, run_tool};
+use self_tools::{approve, propose_tool};
 use setup::{Result, data_dir};
 
-/// Every tool the agent has. A tool that isn't listed here doesn't exist for the model.
+/// Every tool the agent has: two that belong to the harness, plus one for each file in tools/.
 fn build_tools() -> Result<Tools> {
-    Ok(Tools::builder()
+    let mut builder = Tools::builder()
         .without_defaults() // no file/shell/web tools: only our tools below
-        .tool(evolution)
-        .tool(position)
-        .tool(say)
-        .tool(mark)
-        .tool(unmark)
         .tool(api_docs)
-        .tool(list_tools)
-        .tool(propose_tool)
-        .tool(run_tool)
-        .build()?)
+        .tool(propose_tool);
+    let mut at_startup = Vec::new();
+    for tool in lua_tools::load_all() {
+        at_startup.push(tool.name.clone());
+        builder = builder.tool(lua_tools::for_nanocode(&tool));
+    }
+    Ok(builder.provider(AddedLater { at_startup }).build()?)
 }
 
 fn main() -> Result<()> {
@@ -101,13 +100,19 @@ fn main() -> Result<()> {
 
             // `/approve <name>` is handled here, by the harness. The model only hears about it after.
             if let Some(name) = question.strip_prefix("/approve") {
-                let name = name.trim().to_string();
-                if let Err(e) = approve(&name) {
-                    eprintln!("not approved: {e}\n");
-                    question.clear();
-                    continue;
+                match approve(name.trim()) {
+                    Ok(tool) => {
+                        question = format!(
+                            "[harness] A human approved `{}`: {} You can call it now; use this version's inputs. Run it if it helps with what they asked.",
+                            tool.signature(), tool.description
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("not approved: {e}\n");
+                        question.clear();
+                        continue;
+                    }
                 }
-                question = format!("[harness] A human approved the tool `{name}`. Run it now if it helps with what they asked.");
             }
 
             // Print tool calls and results while we wait for the model's answer.

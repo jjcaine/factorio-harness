@@ -1,0 +1,269 @@
+//! The game tools. Each one is a Lua file in tools/, and the model sees it as a normal tool.
+//!
+//! A file starts with comment lines that describe it:
+//!
+//! ```lua
+//! -- description: what the model reads
+//! -- input: planet string            (string, number, integer or boolean)
+//! -- input: limit integer optional
+//! -- access: read                    (read: changes nothing. act: changes the game. ask: a human says y every time)
+//! ```
+//!
+//! The Lua below that runs inside the game. It gets its inputs in a table called `args`, answers with
+//! `rcon.print(...)`, and fails with `error("why", 0)`.
+use crate::audit::audit;
+use crate::rcon::{lua_escape, run_lua};
+use crate::setup::{Result, shorten};
+use nanocode::{FunctionHandler, FunctionTool, HostFuture};
+use nanocode_tool_contracts::{ToolContext, ToolDefinition, ToolOutput};
+use nanocode_tool_provider::DynamicToolProvider;
+use serde_json::{Value, json};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
+use std::sync::Arc;
+
+/// The repo's folder. `env!` is filled in when the program is compiled.
+pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
+
+/// Names used by our Rust tools and by the tools nanocode adds itself.
+const TAKEN_NAMES: [&str; 14] = [
+    "api_docs", "propose_tool", "exec", "wait", "tool_search", "hands", "spawn_agent", "list_agents", "wait_agent",
+    "send_agent_message", "interrupt_agent", "close_agent", "list_agent_models", "submit_result",
+];
+
+pub struct LuaTool {
+    pub name: String,
+    pub description: String,
+    pub inputs: Vec<Input>,
+    pub access: String,
+    pub file: String, // the whole file, comments included
+}
+
+pub struct Input {
+    pub name: String,
+    pub kind: String,
+    pub optional: bool,
+}
+
+/// Read a tool file. Anything wrong with it is an error that says what to fix.
+pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
+    // Names become file names, so only allow a-z, 0-9 and _. This also rules out "../".
+    // nanocode won't start with a name that begins with _ or is very long, so refuse those here.
+    let letters_ok = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !letters_ok || !name.starts_with(|c: char| c.is_ascii_lowercase()) || name.len() > 64 {
+        return Err(format!("not a valid tool name: {name:?} (use a-z, 0-9 and _, start with a letter, 64 at most)"));
+    }
+    if TAKEN_NAMES.contains(&name) {
+        return Err(format!("the name {name} is already taken by the harness or nanocode"));
+    }
+    // A stray control character can hide code from a human: a carriage return, for example, ends a
+    // Lua comment but makes the terminal overwrite the line. So allow only newlines and tabs.
+    if file.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err("the file contains hidden control characters; use only plain text, newlines and tabs".to_string());
+    }
+    let mut tool = LuaTool {
+        name: name.to_string(),
+        description: String::new(),
+        inputs: Vec::new(),
+        access: String::new(),
+        file: file.to_string(),
+    };
+    // The description lines are the comments at the top; stop at the first line that isn't one.
+    for line in file.lines().map_while(|line| line.strip_prefix("--")) {
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        match key.trim() {
+            "description" => tool.description = value.to_string(),
+            "access" => tool.access = value.to_string(),
+            "input" => {
+                let words: Vec<&str> = value.split_whitespace().collect();
+                let (input, kind, optional) = match words[..] {
+                    [input, kind] => (input, kind, false),
+                    [input, kind, "optional"] => (input, kind, true),
+                    _ => return Err(format!("can't read `input: {value}`; write `input: name type` or `input: name type optional`")),
+                };
+                if !["string", "number", "integer", "boolean"].contains(&kind) {
+                    return Err(format!("input {input} has type {kind}; use string, number, integer or boolean"));
+                }
+                tool.inputs.push(Input { name: input.to_string(), kind: kind.to_string(), optional });
+            }
+            _ => {} // an ordinary comment
+        }
+    }
+    if tool.description.is_empty() {
+        return Err("the file must start with a `-- description: ...` line".to_string());
+    }
+    if !["read", "act", "ask"].contains(&tool.access.as_str()) {
+        return Err("the comments at the top need an `-- access:` line: read, act or ask".to_string());
+    }
+    Ok(tool)
+}
+
+/// The tool in tools/<name>.lua.
+pub fn load(name: &str) -> std::result::Result<LuaTool, String> {
+    let file = std::fs::read_to_string(format!("{REPO}/tools/{name}.lua")).map_err(|_| format!("no tool called {name}"))?;
+    parse(name, &file)
+}
+
+/// Every tool in tools/, sorted by name. A broken file is skipped with a warning.
+pub fn load_all() -> Vec<LuaTool> {
+    let mut tools = Vec::new();
+    for path in std::fs::read_dir(format!("{REPO}/tools")).into_iter().flatten().flatten().map(|f| f.path()) {
+        if path.extension().is_some_and(|e| e == "lua") {
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            match load(&name) {
+                Ok(tool) => tools.push(tool),
+                Err(e) => eprintln!("\x1b[31mWARNING: skipped tools/{name}.lua: {e}\x1b[0m"),
+            }
+        }
+    }
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    tools
+}
+
+impl LuaTool {
+    /// How a human or the model would call it: `mark(planet: string, x: number)`. `?` means optional.
+    pub fn signature(&self) -> String {
+        let inputs: Vec<String> =
+            self.inputs.iter().map(|i| format!("{}{}: {}", i.name, if i.optional { "?" } else { "" }, i.kind)).collect();
+        format!("{}({})", self.name, inputs.join(", "))
+    }
+
+    /// The inputs as JSON Schema, the format models expect.
+    fn schema(&self) -> Value {
+        let properties: serde_json::Map<String, Value> =
+            self.inputs.iter().map(|i| (i.name.clone(), json!({ "type": i.kind }))).collect();
+        let required: Vec<&String> = self.inputs.iter().filter(|i| !i.optional).map(|i| &i.name).collect();
+        json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
+    }
+
+    /// Check what the model sent against the `input` lines, before anything reaches the game.
+    fn check(&self, args: &Value) -> std::result::Result<(), String> {
+        let args = args.as_object().ok_or("inputs must be a JSON object")?;
+        for name in args.keys() {
+            if !self.inputs.iter().any(|i| &i.name == name) {
+                return Err(format!("unknown input {name}; call it as {}", self.signature()));
+            }
+        }
+        for input in &self.inputs {
+            let ok = match args.get(&input.name) {
+                None | Some(Value::Null) => input.optional,
+                Some(value) => match input.kind.as_str() {
+                    "string" => value.is_string(),
+                    "number" => value.is_number(),
+                    "integer" => value.is_i64() || value.is_u64(),
+                    _ => value.is_boolean(),
+                },
+            };
+            if !ok {
+                return Err(format!("input {} is missing or not a {}; call it as {}", input.name, input.kind, self.signature()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Run a tool. The file is read fresh each time, so a newly approved version is used straight away.
+async fn run(name: &str, args: Value) -> std::result::Result<String, String> {
+    let tool = load(name)?;
+    tool.check(&args)?;
+
+    let (mut approved, mut answer) = (None, String::new());
+    if tool.access == "ask" {
+        answer = ask_human(&tool, &args).await.map_err(|e| e.to_string())?;
+        approved = Some(answer == "y" || answer == "yes");
+    }
+    let result = if approved == Some(false) {
+        // Everything after the first word is the reason ("n too chatty" -> "too chatty").
+        let reason = answer.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("no reason given");
+        Err(format!("declined by a human: {reason}"))
+    } else {
+        // `args` goes on the same line as the first comment, so line numbers in Lua errors match the file.
+        run_lua(&format!("local args = helpers.json_to_table(\"{}\") {}", lua_escape(&args.to_string()), tool.file)).and_then(
+            |reply| match reply.as_str() {
+                "" => Err("the tool printed nothing; it must call rcon.print(...)".to_string()),
+                _ => Ok(shorten(&reply)),
+            },
+        )
+    };
+    // Log `read` tools too: `read` is only what the file says about itself.
+    audit(name, &args, approved, &answer, &result);
+    result
+}
+
+/// Show exactly what will happen, then wait for a human to type an answer.
+async fn ask_human(tool: &LuaTool, args: &Value) -> Result<String> {
+    eprintln!("\x1b[35m━━ ACTION PROPOSED ━━\x1b[0m");
+    eprintln!("{}: {args}", tool.name);
+    eprint!("approve? y = yes, anything else = no (you can add a reason, e.g. \"n too chatty\"): ");
+    let answer = nanocode::platform::spawn_blocking(|| {
+        let mut s = String::new();
+        std::io::stdin().read_line(&mut s).map(|_| s)
+    })
+    .await??;
+    Ok(answer.trim().to_string())
+}
+
+/// A tool as nanocode wants it. Used at startup, so the model gets its full description and inputs.
+pub fn for_nanocode(tool: &LuaTool) -> FunctionTool {
+    FunctionTool::new(&tool.name, &tool.description, tool.schema(), Arc::new(RunLua))
+}
+
+/// What nanocode calls when the model uses a tool loaded at startup.
+struct RunLua;
+
+impl FunctionHandler for RunLua {
+    // `Box::pin(async move { ... })` packs up work to finish later. 'a is a lifetime: it promises
+    // that the borrowed name lives until then.
+    fn call<'a>(&'a self, name: &'a str, args: Value, _context: ToolContext<'a>) -> HostFuture<'a, std::result::Result<Value, String>> {
+        Box::pin(async move { run(name, args).await.map(Value::String) })
+    }
+}
+
+/// Tools approved while the chat is running. nanocode asks this for its current list, so a new file in
+/// tools/ can be used without a restart. `at_startup` holds the names nanocode already has.
+pub struct AddedLater {
+    pub at_startup: Vec<String>,
+}
+
+impl AddedLater {
+    fn tools(&self) -> Vec<LuaTool> {
+        load_all().into_iter().filter(|t| !self.at_startup.contains(&t.name)).collect()
+    }
+}
+
+impl DynamicToolProvider for AddedLater {
+    fn available_definitions(&self) -> Vec<ToolDefinition> {
+        self.tools().into_iter().map(|t| ToolDefinition::function(t.name.clone(), t.description.clone(), t.schema())).collect()
+    }
+
+    /// A number that changes whenever the list does. nanocode compares it to spot new tools.
+    fn catalog_revision(&self) -> Option<u64> {
+        let mut hasher = DefaultHasher::new();
+        for tool in self.tools() {
+            (tool.name, tool.file).hash(&mut hasher);
+        }
+        Some(hasher.finish())
+    }
+
+    // Does the same job as `RunLua::call`. The long signature is the one nanocode requires.
+    fn execute<'a, 'b, 'c, 't>(
+        &'a self,
+        name: &'b str,
+        args: Value,
+        _context: ToolContext<'c>,
+    ) -> Pin<Box<dyn Future<Output = Option<ToolOutput>> + Send + 't>>
+    where
+        'a: 't,
+        'b: 't,
+        'c: 't,
+        Self: 't,
+    {
+        Box::pin(async move {
+            Some(match run(name, args).await {
+                Ok(text) => ToolOutput::text(text),
+                Err(e) => ToolOutput::error(e),
+            })
+        })
+    }
+}
