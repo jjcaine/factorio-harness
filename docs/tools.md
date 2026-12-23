@@ -11,7 +11,7 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 - **Access:** read: looks at the game, changes nothing
 - **Code:** [`tools/available_recipes.lua`](../tools/available_recipes.lua)
 
-> Lists recipes enabled for a player's force, including each recipe's ingredients and products; omits parameter placeholder recipes.
+> Lists recipes enabled for a player's force, including each recipe's ingredients and products; omits parameter and unresolved placeholder recipes.
 >
 > Returns: JSON {player, total, shown, recipes: [{name, ingredients, products}]}. Recipe ingredient and product entries include their API fields such as type, name, amount or amount_min/amount_max, and probabilities. Recipes are sorted by name. total counts all enabled non-placeholder recipes; shown is the number returned. If shown < total, results were cut at limit.
 

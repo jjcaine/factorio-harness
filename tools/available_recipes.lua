@@ -1,4 +1,4 @@
--- description: Lists recipes enabled for a player's force, including each recipe's ingredients and products; omits parameter placeholder recipes.
+-- description: Lists recipes enabled for a player's force, including each recipe's ingredients and products; omits parameter and unresolved placeholder recipes.
 -- input: player string optional - exact player name; omit only when exactly one player is online.
 -- input: limit integer optional - maximum recipes to return, from 1 to 100 (default 50).
 -- returns: JSON {player, total, shown, recipes: [{name, ingredients, products}]}. Recipe ingredient and product entries include their API fields such as type, name, amount or amount_min/amount_max, and probabilities.
@@ -21,7 +21,7 @@ end
 local limit = args.limit or 50
 local recipes = {}
 for name, recipe in pairs(player.force.recipes) do
-  if recipe.enabled and not string.match(name, "^parameter%-") then
+  if recipe.enabled and name ~= "recipe-unknown" and not string.match(name, "^parameter%-") then
     recipes[#recipes + 1] = {
       name = name,
       ingredients = recipe.ingredients,
