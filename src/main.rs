@@ -133,7 +133,7 @@ fn main() -> Result<()> {
     })
 }
 
-/// Print each tool call and result in full (copied from examples/brain.rs).
+/// Print each tool call and result in full.
 fn show(kind: &AgentEventKind, raw: &str) {
     let label = match kind {
         AgentEventKind::ToolCall => "\x1b[36m━━ TOOL CALL ━━\x1b[0m",

@@ -37,7 +37,7 @@ Long-term direction, for context only, and not to build toward unprompted: read-
   - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
 - `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
 - `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs and access (`read`, `act` or `ask`). The agent's own need `/approve`.
-- `examples/`: the nanocode tour John ran: `tools`, `events`, `resume`, `code_mode`, `chat`, `brain`/`hand` (remote hands). `examples/common/mod.rs` holds the shared setup: the executor, `.env.local` loading and the OpenRouter client.
+- The nanocode tour John ran (`examples/`: tools, events, resume, code mode, chat, remote hands) is at the tag `nanocode-tour`.
 - `devlog/`: the daily story.
 - `.env.local` (gitignored): `OPENROUTER_API_KEY`, `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.
 
@@ -45,7 +45,7 @@ Long-term direction, for context only, and not to build toward unprompted: read-
 
 **nanocode**
 - `nc` on macOS is netcat. The CLI is `~/.cargo/bin/nanocode`.
-- `#[tokio::main]` fails (`TokioRuntimeUnavailable`). nanocode runs its own executor; use `setup::exec` (`common::exec` in the examples).
+- `#[tokio::main]` fails (`TokioRuntimeUnavailable`). nanocode runs its own executor; use `setup::exec`.
 - `Error: NotPresent` means an env var is missing from `.env.local`.
 - The docs lag the code. Check the source under `~/.cargo/git/checkouts/nanocode-*/` and the repo's own examples. Builds change fast, so pin a commit before relying on a feature.
 - Through OpenRouter, only the built-in OpenAI models work (`Model::Luna` is the cheapest).

@@ -73,7 +73,6 @@ you ──> main.rs (chat loop) ──> model, through OpenRouter
 | `src/` | The agent. Each file starts with a line saying what it's for |
 | [`docs/tools.md`](docs/tools.md) | Every tool the agent has, generated from the code |
 | `tools/` | The game tools, one Lua file each |
-| `examples/` | A tour of nanocode's features, one small program each |
 | `devlog/` | The story so far, day by day: what I built, decided and learned |
 | [`NEXT.md`](NEXT.md) | What's done, what's next and what's parked |
 

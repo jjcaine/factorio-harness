@@ -10,6 +10,7 @@
 - Refactor: `examples/ask.rs` became the main program, split by job into `src/`. Start it with `cargo run`. Older entries above still say `examples/ask.rs` (2026-12-22).
 - Docs for humans: `docs/tools.md` is generated from the tool definitions (`cargo run -- --docs`, and after every `/approve`); the architecture overview is at the top of `src/main.rs` (2026-12-22).
 - One kind of game tool: each is a Lua file in `tools/` with its description, inputs and access at the top. `list_tools` and `run_tool` are gone; approved tools appear to the model mid-chat (2026-12-22).
+- Removed `examples/`: the agent no longer used it. It's at the tag `nanocode-tour`, including `brain.rs` and `hand.rs` (running tools on another machine) (2026-12-22).
 
 ## Parked (not now)
 - The agent can't read the source of existing tools, so in a new chat it can't easily fix one it wrote earlier.
@@ -19,7 +20,7 @@
 - Tests (2026-12-22). Start with `lua_escape`, `parse` and `check` in `src/`: free, no game needed. Game tools can now be tested live by calling `run` in `src/lua_tools.rs`, without the model.
 - A tool that lists the agent's tags: after a restart the model no longer knows their ids, so it can't `unmark` them.
 - The central approval gate (punted 2026-12-22, until it bites us): move approval out of the tools to one place, with one approval pending at a time (Code Mode hands control back after ~31s while `say` waits). Cheapest way in: our own `gated(tool)` wrapper plus a lock. nanocode's "holds" are the only option where the model truly waits, but they aren't exported from the `nanocode` crate.
-- Resume a chat session across runs (`runtime.open_session(id)`, as in `examples/resume.rs`). Decide how to pick the session and when to start fresh; old answers go stale.
+- Resume a chat session across runs (`runtime.open_session(id)`, as in `examples/resume.rs` at the tag `nanocode-tour`). Decide how to pick the session and when to start fresh; old answers go stale.
 - Move the session store from `data/nanocode/gates.sqlite` to Postgres (via `.durability(...)` with its own store).
 - Move from the Mac to Arca (v0's "nothing runs on John's Mac" rule). John's call, later.
 - The reviewer (on branch `reviewer`, shelved 2026-12-22): a personal tool, not part of the harness. Open: the prompt gives `reject` for an unplanned dependency (should be `needs eyes`); build output shows `/private<checkout>` on macOS; `nanocode-observability` should move to `[dev-dependencies]`.
