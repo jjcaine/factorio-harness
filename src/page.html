@@ -29,6 +29,13 @@
   textarea, select, form button { background: #292929; color: inherit; border: 1px solid #555; border-radius: 6px; padding: 8px; font: inherit; }
   textarea { flex: 1; min-width: 0; resize: none; }
   select { padding: 2px 6px; }
+  #runner { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #3a3a3a; }
+  #runner label { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+  #runner input, #runner select, #runner button { background: #292929; color: inherit; border: 1px solid #555; border-radius: 6px; padding: 5px 8px; font: inherit; min-width: 0; }
+  #runner button { cursor: pointer; margin: 4px 8px 0 0; }
+  #runner button.changes { border-color: #ff9f1c; }
+  #result { max-height: 45vh; overflow: auto; margin-top: 10px; padding: 8px; background: #292929; border-radius: 6px; }
+  #result.bad { color: #ff8f8f; }
   [hidden] { display: none !important; }
   @media (max-width: 900px) { body { height: auto; } main { grid-template-columns: 1fr; } section { height: 80vh; } }
 </style>
@@ -57,7 +64,7 @@
   </section>
   <section>
     <h2 id="title">Details</h2>
-    <div class="scroll"><pre id="details">Click anything in the timeline, or a tool.</pre></div>
+    <div class="scroll"><div id="runner" hidden></div><pre id="details">Click anything in the timeline, or a tool to run it.</pre></div>
   </section>
 </main>
 
@@ -119,6 +126,83 @@ function open(title, text, row) {
   $("title").textContent = title;
   $("details").textContent = text;
   $("details").parentElement.scrollTop = 0;
+  $("runner").hidden = true; // openTool shows it again
+}
+
+// Open a tool or a draft: a form to run it, with its code below.
+function openTool(tool, draft, row, message) {
+  open(tool.name, `${tool.signature}\n${draft ? `To approve it, send: /approve ${tool.name}\n` : ""}\n${tool.file}`, row);
+  if (!tool.inputs) return; // a broken file: nothing to run
+  const box = $("runner"), fields = [];
+  box.replaceChildren();
+  box.hidden = false;
+  for (const input of tool.inputs) {
+    const label = el("label", "", input.name);
+    const field = el(input.kind === "boolean" ? "select" : "input", "", "");
+    if (input.kind === "boolean") for (const v of ["", "true", "false"]) field.append(el("option", "", v));
+    else field.placeholder = input.kind + (input.optional ? ", optional" : "");
+    label.append(field);
+    box.append(label);
+    fields.push([input, field]);
+  }
+  const run = el("button", tool.access === "read" ? "" : "changes", tool.access === "read" ? "Run" : "Run (changes the game)");
+  const send = el("button", "", "Send to agent");
+  const result = el("pre", "", message ?? "");
+  result.id = "result";
+  result.hidden = !message;
+  send.hidden = true;
+  box.append(run, send, result);
+
+  let ran = null; // the inputs and result of the last run, for "Send to agent"
+  run.onclick = async () => {
+    const args = {};
+    for (const [input, field] of fields) {
+      const text = field.value.trim();
+      if (text === "") continue; // left out; the harness says so if it was required
+      const number = Number(text);
+      if (input.kind === "string") args[input.name] = field.value;
+      else if (input.kind === "boolean") args[input.name] = text === "true";
+      else args[input.name] = Number.isFinite(number) ? number : text; // not a number: let the harness explain
+    }
+    const label = run.textContent;
+    run.disabled = true;
+    run.textContent = "Running…";
+    send.hidden = true;
+    let text, ok = false;
+    try {
+      const response = await fetch("/run", { method: "POST", body: JSON.stringify({ name: tool.name, draft, file: tool.file, args }) });
+      if (response.status === 409) return await reopen(tool, draft, box, run);
+      ok = response.ok;
+      text = readable(await response.text());
+      ran = { args, text, ok };
+      send.hidden = false;
+    } catch {
+      text = "No answer: is the harness running? The tool may still have run.";
+    } finally {
+      run.disabled = false;
+      run.textContent = label;
+    }
+    result.hidden = false;
+    result.className = ok ? "" : "bad";
+    result.textContent = text;
+  };
+  // Put the result and the code in the chat box, below whatever the human wants to say about it.
+  send.onclick = () => {
+    const note = $("text").value.trim();
+    $("text").value = `${note}\n\nI ran your ${draft ? "draft" : "tool"} \`${tool.name}\` with ${JSON.stringify(ran.args)}. ${ran.ok ? "Result" : "It failed"}:\n${ran.text}\n\nThe code I ran:\n${tool.file}`;
+    $("text").focus();
+    $("text").setSelectionRange(note.length, note.length);
+    $("text").scrollTop = 0;
+  };
+}
+
+// The code changed after it was opened, so nothing ran. Show the version that's there now.
+async function reopen(tool, draft, box, run) {
+  const state = await (await fetch("/state")).json();
+  if (!box.contains(run) || box.hidden) return; // they already moved on to something else
+  const now = (draft ? state.drafts : state.tools).find(t => t.name === tool.name);
+  if (now) openTool(now, draft, null, "Not run: the code changed since you opened it. This is the new version. Read it, then run it.");
+  else open(tool.name, "Not run: this file is gone. If it was a draft, it may have been approved: look under Game tools.");
 }
 
 function addRow(parent, who, label, hint, text, inner) {
@@ -126,6 +210,7 @@ function addRow(parent, who, label, hint, text, inner) {
   row.append(el("span", "label " + who, label), el("span", "hint", hint));
   row.onclick = () => open(label, text, row);
   parent.append(row);
+  return row;
 }
 
 // Add something to a scrolling box, and follow it only if the reader was already at the bottom.
@@ -191,15 +276,20 @@ async function readTrace() {
   }
 }
 
+function addTool(box, who, tool, draft) {
+  const row = addRow(box, who, tool.name, `${tool.access} · ${tool.description}`);
+  row.onclick = () => openTool(tool, draft, row);
+}
+
 function drawTools(state) {
   const key = JSON.stringify([state.tools, state.drafts]);
   if (key === lastTools) return; // nothing changed
   lastTools = key;
   const box = $("tools");
   box.replaceChildren(el("h2", "", `Drafts waiting for approval: ${state.drafts.length}`));
-  for (const d of state.drafts) addRow(box, "you", d.name, `${d.access} · ${d.description}`, `To approve it, send: /approve ${d.name}\n\n${d.file}`);
+  for (const d of state.drafts) addTool(box, "you", d, true);
   box.append(el("h2", "", `Game tools: ${state.tools.length}`));
-  for (const t of state.tools) addRow(box, "tool", t.name, `${t.access} · ${t.description}`, `${t.signature}\n\n${t.file}`);
+  for (const t of state.tools) addTool(box, "tool", t, false);
 }
 
 async function refresh() {

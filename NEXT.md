@@ -12,8 +12,10 @@
 - One kind of game tool: each is a Lua file in `tools/` with its description, inputs and access at the top. `list_tools` and `run_tool` are gone; approved tools appear to the model mid-chat (2026-12-22).
 - Removed `examples/`: the agent no longer used it. It's at the tag `nanocode-tour`, including `brain.rs` and `hand.rs` (running tools on another machine) (2026-12-22).
 - Web page at http://127.0.0.1:4747: chat, a timeline of what the model is sent, says and calls, the tools and the waiting drafts. John tried it and called it "really primitive, but that's all we need for right now" (2026-12-23).
+- Run form: click a tool or a draft on the web page to run it yourself, without the model. "Send to agent" puts the result and the code in the chat box. Tested in the game with throwaway drafts; not yet with a real one (2026-12-23).
 
 ## Parked (not now)
+- A separate test save for trying drafts. Today they run in the real game, and `read` is only the draft's own claim.
 - The agent can't read the source of existing tools, so in a new chat it can't easily fix one it wrote earlier.
 - nanocode also gives the agent sub-agent tools (`spawn_agent` and others) we never asked for. Find out whether they can be turned off.
 - Strategy: John develops it with the agent; later the agent works out its own, which could serve as an eval (the game keeps score: science per minute, time to the next research, deaths).

@@ -1,13 +1,14 @@
 //! The web page (src/page.html): chat with the agent and watch what it does, at http://127.0.0.1:4747.
 //!
-//! A tiny web server on its own thread, reachable only from this computer. It answers four requests:
+//! A tiny web server on its own thread, reachable only from this computer. It answers five requests:
 //! - `GET /`: the page
 //! - `GET /trace?from=N`: the model log (data/traces/ask.jsonl) from byte N on. The page makes sense of it.
 //! - `GET /state`: what the harness is doing now, the tools, and the drafts waiting for approval
 //! - `POST /send`: a line typed on the page, treated like one typed in the terminal
+//! - `POST /run`: a human runs a tool or a draft themselves. The model isn't involved.
 use crate::audit::SESSION_ID;
 use crate::input::{self, PENDING};
-use crate::lua_tools::{REPO, parse};
+use crate::lua_tools::{REPO, RunError, parse, run_by_human};
 use crate::setup::data_dir;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -79,10 +80,20 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             let from = query.strip_prefix("from=").and_then(|n| n.parse().ok()).unwrap_or(0);
             reply(&mut stream, "200 OK", "text/plain", &trace(from)?)
         }
-        ("POST", "/send") => {
-            if length > MAX_MESSAGE {
-                return reply(&mut stream, "413 Content Too Large", "text/plain", b"that message is too long");
+        ("POST", _) if length > MAX_MESSAGE => reply(&mut stream, "413 Content Too Large", "text/plain", b"that is too long to send"),
+        ("POST", "/run") => {
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body)?;
+            let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let text = |key: &str| body[key].as_str().unwrap_or("").to_string();
+            eprintln!("[web page] run {} {}", text("name"), body["args"]);
+            match run_by_human(&text("name"), body["draft"] == true, &text("file"), &body["args"]) {
+                Ok(result) => reply(&mut stream, "200 OK", "text/plain", result.as_bytes()),
+                Err(RunError::Changed) => reply(&mut stream, "409 Conflict", "text/plain", b"the code changed"),
+                Err(RunError::Failed(why)) => reply(&mut stream, "422 Unprocessable Content", "text/plain", why.as_bytes()),
             }
+        }
+        ("POST", "/send") => {
             let mut body = vec![0; length];
             reader.read_exact(&mut body)?;
             let text = String::from_utf8_lossy(&body).trim().to_string();
@@ -137,7 +148,11 @@ fn lua_files(folder: &str) -> Vec<Value> {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let file = std::fs::read_to_string(path).unwrap_or_default();
         match parse(&name, &file) {
-            Ok(t) => json!({ "name": name, "file": file, "signature": t.signature(), "access": t.access, "description": t.description }),
+            Ok(t) => {
+                let inputs: Vec<Value> =
+                    t.inputs.iter().map(|i| json!({ "name": i.name, "kind": i.kind, "optional": i.optional })).collect();
+                json!({ "name": name, "file": file, "signature": t.signature(), "access": t.access, "description": t.description, "inputs": inputs })
+            }
             Err(e) => json!({ "name": name, "file": file, "signature": name, "access": "broken", "description": e }),
         }
     };

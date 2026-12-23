@@ -13,7 +13,7 @@
 //! `rcon.print(...)`, and fails with `error("why", 0)`.
 use crate::audit::audit;
 use crate::rcon::{lua_escape, run_lua};
-use crate::setup::shorten;
+use crate::setup::{data_dir, shorten};
 use nanocode::{FunctionHandler, FunctionTool, HostFuture};
 use nanocode_tool_contracts::{ToolContext, ToolDefinition, ToolOutput};
 use nanocode_tool_provider::DynamicToolProvider;
@@ -178,17 +178,46 @@ async fn run(name: &str, args: Value) -> std::result::Result<String, String> {
         let reason = answer.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("no reason given");
         Err(format!("declined by a human: {reason}"))
     } else {
-        // `args` goes on the same line as the first comment, so line numbers in Lua errors match the file.
-        run_lua(&format!("local args = helpers.json_to_table(\"{}\") {}", lua_escape(&args.to_string()), tool.file)).and_then(
-            |reply| match reply.as_str() {
-                "" => Err("the tool printed nothing; it must call rcon.print(...)".to_string()),
-                _ => Ok(shorten(&reply)),
-            },
-        )
+        send_to_game(&tool, &args)
     };
     // Log `read` tools too: `read` is only what the file says about itself.
     audit(name, &args, approved, &answer, &result);
     result
+}
+
+/// Run a tool's Lua in the game with these inputs.
+fn send_to_game(tool: &LuaTool, args: &Value) -> std::result::Result<String, String> {
+    // `args` goes on the same line as the first comment, so line numbers in Lua errors match the file.
+    let reply = run_lua(&format!("local args = helpers.json_to_table(\"{}\") {}", lua_escape(&args.to_string()), tool.file))?;
+    match reply.as_str() {
+        "" => Err("the tool printed nothing; it must call rcon.print(...)".to_string()),
+        _ => Ok(shorten(&reply)),
+    }
+}
+
+/// Why a human's run gave no result.
+pub enum RunError {
+    /// The file is no longer the one they were looking at, so nothing ran.
+    Changed,
+    Failed(String),
+}
+
+/// A human runs a tool, or a draft that isn't approved yet, from the web page. Clicking Run is their
+/// yes, so this doesn't ask again. `shown` is the code on their screen: only that exact code may run.
+/// The model has no way to call this.
+pub fn run_by_human(name: &str, draft: bool, shown: &str, args: &Value) -> std::result::Result<String, RunError> {
+    let tool = parse(name, shown).map_err(RunError::Failed)?; // also checks the name, before it is used in a path
+    let folder = if draft { format!("{}/proposed", data_dir()) } else { format!("{REPO}/tools") };
+    if std::fs::read_to_string(format!("{folder}/{name}.lua")).ok().as_deref() != Some(shown) {
+        return Err(RunError::Changed);
+    }
+    tool.check(args).map_err(RunError::Failed)?;
+    let result = send_to_game(&tool, args);
+    // A draft can be replaced later, so log the code that ran.
+    let input = if draft { json!({ "args": args, "file": shown }) } else { args.clone() };
+    let how = if draft { "a human ran this draft on the web page" } else { "a human ran this on the web page" };
+    audit(name, &input, Some(true), how, &result);
+    result.map_err(RunError::Failed)
 }
 
 /// A tool as nanocode wants it. Used at startup, so the model gets its full description and inputs.

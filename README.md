@@ -23,8 +23,9 @@ Every tool call and its result is printed in your terminal and shown on a local 
 
 1. You ask something it has no tool for, like "what's broken in my factory?"
 2. It looks up the Factorio API and proposes a small Lua tool. The code is printed for you to read.
-3. You type `/approve <name>`. The harness saves the tool in `tools/` and commits it to git.
-4. The agent can now run it whenever it's useful. Any change to the code needs a new approval.
+3. You can try the draft yourself from the web page, before approving it. It runs in your real game, so read the code first.
+4. You type `/approve <name>`. The harness saves the tool in `tools/` and commits it to git.
+5. The agent can now run it whenever it's useful. Any change to the code needs a new approval.
 
 The model has no tool for approving, so it can't approve its own work. **Read the Lua before you approve it:** approved tools can do anything to your save.
 
