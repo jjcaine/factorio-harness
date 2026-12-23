@@ -61,6 +61,19 @@ Inputs:
 - planet (string): no explanation
 - limit (integer, optional): no explanation
 
+### `player_status(player: string)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/player_status.lua`](../tools/player_status.lua)
+
+> Reports a player's connection state, controller, physical surface and position, plus character health when a character exists.
+>
+> Returns: JSON {player, connected, controller, surface, position: {x, y}, character}. Position is the physical controller's location in tiles, with +y south. controller is a readable controller name. character is false when no character exists, otherwise {name, health, max_health}.
+
+Inputs:
+
+- player (string): exact player name; may identify an online or offline player.
+
 ### `say(message: string)`
 
 - **Access:** ask: changes the game, and a human says yes every time
