@@ -40,7 +40,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
   - `input.rs`: one queue for what a human types. `web.rs` and `page.html`: the web page at http://127.0.0.1:4747.
   - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
 - `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
-- `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs and access (`read`, `act` or `ask`). The agent's own need `/approve`.
+- `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs, what it returns, and access (`read`, `act` or `ask`). The agent's own need `/approve`.
 - The nanocode tour John ran (`examples/`: tools, events, resume, code mode, chat, remote hands) is at the tag `nanocode-tour`.
 - `devlog/`: the daily story.
 - `.env.local` (gitignored): `OPENROUTER_API_KEY`, `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.

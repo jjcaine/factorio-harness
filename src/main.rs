@@ -108,8 +108,8 @@ fn main() -> Result<()> {
                 match approve(name.trim()) {
                     Ok(tool) => {
                         question = format!(
-                            "[harness] A human approved `{}`: {} You can call it now; use this version's inputs. Run it if it helps with what they asked.",
-                            tool.signature(), tool.description
+                            "[harness] A human approved `{}`. You can call it now; use this version's inputs. Run it if it helps with what they asked.\n\n{}\n{}",
+                            tool.signature(), tool.model_description(), tool.input_lines()
                         );
                     }
                     Err(e) => {

@@ -4,8 +4,9 @@
 //!
 //! ```lua
 //! -- description: what the model reads
-//! -- input: planet string            (string, number, integer or boolean)
-//! -- input: limit integer optional
+//! -- input: planet string - lowercase planet name       (string, number, integer or boolean)
+//! -- input: limit integer optional - most rows to return
+//! -- returns: what comes back: its fields, units, order. Several lines are joined into one.
 //! -- access: read                    (read: changes nothing. act: changes the game. ask: a human says y every time)
 //! ```
 //!
@@ -35,6 +36,7 @@ pub struct LuaTool {
     pub name: String,
     pub description: String,
     pub inputs: Vec<Input>,
+    pub returns: String, // empty in files written before this line existed
     pub access: String,
     pub file: String, // the whole file, comments included
 }
@@ -43,6 +45,7 @@ pub struct Input {
     pub name: String,
     pub kind: String,
     pub optional: bool,
+    pub about: String, // what it means; also empty in older files
 }
 
 /// Read a tool file. Anything wrong with it is an error that says what to fix.
@@ -65,6 +68,7 @@ pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
         name: name.to_string(),
         description: String::new(),
         inputs: Vec::new(),
+        returns: String::new(),
         access: String::new(),
         file: file.to_string(),
     };
@@ -75,17 +79,20 @@ pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
         match key.trim() {
             "description" => tool.description = value.to_string(),
             "access" => tool.access = value.to_string(),
+            "returns" => tool.returns = format!("{} {value}", tool.returns).trim().to_string(),
             "input" => {
-                let words: Vec<&str> = value.split_whitespace().collect();
+                // Everything after the first " - " explains the input.
+                let (spec, about) = value.split_once(" - ").unwrap_or((value, ""));
+                let words: Vec<&str> = spec.split_whitespace().collect();
                 let (input, kind, optional) = match words[..] {
                     [input, kind] => (input, kind, false),
                     [input, kind, "optional"] => (input, kind, true),
-                    _ => return Err(format!("can't read `input: {value}`; write `input: name type` or `input: name type optional`")),
+                    _ => return Err(format!("can't read `input: {value}`; write `input: name type - what it means` or `input: name type optional - what it means`")),
                 };
                 if !["string", "number", "integer", "boolean"].contains(&kind) {
                     return Err(format!("input {input} has type {kind}; use string, number, integer or boolean"));
                 }
-                tool.inputs.push(Input { name: input.to_string(), kind: kind.to_string(), optional });
+                tool.inputs.push(Input { name: input.to_string(), kind: kind.to_string(), optional, about: about.trim().to_string() });
             }
             _ => {} // an ordinary comment
         }
@@ -129,10 +136,38 @@ impl LuaTool {
         format!("{}({})", self.name, inputs.join(", "))
     }
 
+    /// What the model reads about this tool: the description, then what it returns.
+    pub fn model_description(&self) -> String {
+        if self.returns.is_empty() { self.description.clone() } else { format!("{}\nReturns: {}", self.description, self.returns) }
+    }
+
+    /// One line per input: `- limit (integer, optional): most rows to return`.
+    pub fn input_lines(&self) -> String {
+        let line = |i: &Input| {
+            let optional = if i.optional { ", optional" } else { "" };
+            let about = if i.about.is_empty() { "no explanation" } else { &i.about };
+            format!("- {} ({}{optional}): {about}", i.name, i.kind)
+        };
+        self.inputs.iter().map(line).collect::<Vec<_>>().join("\n")
+    }
+
+    /// New proposals must explain every input and what comes back. Older files may not, and still work.
+    pub fn check_explained(&self) -> std::result::Result<(), String> {
+        for input in &self.inputs {
+            if input.about.is_empty() {
+                return Err(format!("input {} has no explanation; write `-- input: {} {}{} - what it means`", input.name, input.name, input.kind, if input.optional { " optional" } else { "" }));
+            }
+        }
+        if self.returns.is_empty() {
+            return Err("the comments at the top need a `-- returns:` line saying what comes back".to_string());
+        }
+        Ok(())
+    }
+
     /// The inputs as JSON Schema, the format models expect.
     fn schema(&self) -> Value {
         let properties: serde_json::Map<String, Value> =
-            self.inputs.iter().map(|i| (i.name.clone(), json!({ "type": i.kind }))).collect();
+            self.inputs.iter().map(|i| (i.name.clone(), json!({ "type": i.kind, "description": i.about }))).collect();
         let required: Vec<&String> = self.inputs.iter().filter(|i| !i.optional).map(|i| &i.name).collect();
         json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
     }
@@ -222,7 +257,7 @@ pub fn run_by_human(name: &str, draft: bool, shown: &str, args: &Value) -> std::
 
 /// A tool as nanocode wants it. Used at startup, so the model gets its full description and inputs.
 pub fn for_nanocode(tool: &LuaTool) -> FunctionTool {
-    FunctionTool::new(&tool.name, &tool.description, tool.schema(), Arc::new(RunLua))
+    FunctionTool::new(&tool.name, tool.model_description(), tool.schema(), Arc::new(RunLua))
 }
 
 /// What nanocode calls when the model uses a tool loaded at startup.
@@ -250,7 +285,7 @@ impl AddedLater {
 
 impl DynamicToolProvider for AddedLater {
     fn available_definitions(&self) -> Vec<ToolDefinition> {
-        self.tools().into_iter().map(|t| ToolDefinition::function(t.name.clone(), t.description.clone(), t.schema())).collect()
+        self.tools().into_iter().map(|t| ToolDefinition::function(t.name.clone(), t.model_description(), t.schema())).collect()
     }
 
     /// A number that changes whenever the list does. nanocode compares it to spot new tools.

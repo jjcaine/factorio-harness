@@ -14,6 +14,7 @@
 - Web page at http://127.0.0.1:4747: chat, a timeline of what the model is sent, says and calls, the tools and the waiting drafts. John tried it and called it "really primitive, but that's all we need for right now" (2026-12-23).
 - Run form: click a tool or a draft on the web page to run it yourself, without the model. "Send to agent" puts the result and the code in the chat box. Tested in the game with throwaway drafts; not yet with a real one (2026-12-23).
 - The chat pane formats the model's Markdown, with a small formatter in `src/page.html` and no library. Tested on all 37 past messages (2026-12-23).
+- Tool files explain each input and say what comes back (`-- returns:`). The model reads all of it, and new proposals without it are refused. Our five tools are updated; the agent hasn't re-proposed its two yet (2026-12-23).
 
 ## Parked (not now)
 - A separate test save for trying drafts. Today they run in the real game, and `read` is only the draft's own claim.

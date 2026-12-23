@@ -1,5 +1,6 @@
--- description: Read the enemy evolution factor (0 to 1) on a planet. Higher means stronger biters. Planet names are lowercase, e.g. nauvis.
--- input: planet string
+-- description: Read how far enemies have evolved on a planet. Use it to judge how strong the biters are now.
+-- input: planet string - lowercase planet name, e.g. nauvis; it must exist in this game already
+-- returns: one number from 0 to 1, the evolution factor. Higher means stronger enemies; 0.07 is usually said as 7%.
 -- access: read
 
 if not game.surfaces[args.planet] then error("no such planet in this game: " .. args.planet, 0) end

@@ -1,5 +1,6 @@
 -- description: Remove a map tag that `mark` placed, by its id. Refuses tags that don't start with `[agent]`: those belong to a human.
--- input: id integer
+-- input: id integer - the id that `mark` returned
+-- returns: the text "tag N removed". Fails if there is no tag with that id, or a human placed it.
 -- access: act
 
 for _, surface in pairs(game.surfaces) do

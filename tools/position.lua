@@ -1,4 +1,6 @@
--- description: Where each online player's character is standing right now: name, planet, x, y. +x is east, +y is south. Call it again whenever you need a position; players move.
+-- description: Where each online player's character is standing right now. Call it again whenever you need a position; players move.
+-- returns: JSON [{name, planet, x, y}], one per online player, in whole tiles. +x is east, +y is south. If no one is on, the text "nobody is online".
+-- returns: It's where the character's body is, even if the player is looking at another part of the map.
 -- access: read
 
 local out = {}

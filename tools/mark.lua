@@ -1,8 +1,9 @@
--- description: Place a tag on the map, shown as `[agent] <text>` (text max 100 characters). Returns the tag's id; `unmark` needs it to remove the tag. For a player's own location, call `position` first.
--- input: planet string
--- input: x number
--- input: y number
--- input: text string
+-- description: Place a tag on the map, shown as `[agent] <text>`, to point a human at a spot. For a player's own location, call `position` first.
+-- input: planet string - lowercase planet name, e.g. nauvis
+-- input: x number - tiles; +x is east
+-- input: y number - tiles; +y is south
+-- input: text string - what the tag says, 1 to 100 characters; `[agent]` is added for you
+-- returns: the text "tag placed, id N". Keep the id: `unmark` needs it to remove the tag. Fails if that part of the map is unexplored.
 -- access: act
 
 local surface = game.surfaces[args.planet]

@@ -45,6 +45,7 @@
   select { padding: 2px 6px; }
   #runner { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #3a3a3a; }
   #runner label { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+  #runner small { grid-column: 2; color: #a5a5a5; }
   #runner input, #runner select, #runner button { background: #292929; color: inherit; border: 1px solid #555; border-radius: 6px; padding: 5px 8px; font: inherit; min-width: 0; }
   #runner button { cursor: pointer; margin: 4px 8px 0 0; }
   #runner button.changes { border-color: #ff9f1c; }
@@ -156,6 +157,7 @@ function openTool(tool, draft, row, message) {
     if (input.kind === "boolean") for (const v of ["", "true", "false"]) field.append(el("option", "", v));
     else field.placeholder = input.kind + (input.optional ? ", optional" : "");
     label.append(field);
+    if (input.about) label.append(el("small", "", input.about));
     box.append(label);
     fields.push([input, field]);
   }

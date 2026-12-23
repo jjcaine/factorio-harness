@@ -15,7 +15,7 @@ I'm building it in public to learn how agent harnesses work, one piece at a time
 | | `say` (post to game chat) | Yes, every time |
 | **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool` (write a new game tool) | Yes, before each new version can run |
 
-[`docs/tools.md`](docs/tools.md) always has the current list. Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what inputs it takes, and whether it reads the game, acts on it, or asks you first.
+[`docs/tools.md`](docs/tools.md) always has the current list. Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what each input means, what comes back, and whether it reads the game, acts on it, or asks you first.
 
 Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
 

@@ -150,7 +150,7 @@ fn lua_files(folder: &str) -> Vec<Value> {
         match parse(&name, &file) {
             Ok(t) => {
                 let inputs: Vec<Value> =
-                    t.inputs.iter().map(|i| json!({ "name": i.name, "kind": i.kind, "optional": i.optional })).collect();
+                    t.inputs.iter().map(|i| json!({ "name": i.name, "kind": i.kind, "optional": i.optional, "about": i.about })).collect();
                 json!({ "name": name, "file": file, "signature": t.signature(), "access": t.access, "description": t.description, "inputs": inputs })
             }
             Err(e) => json!({ "name": name, "file": file, "signature": name, "access": "broken", "description": e }),

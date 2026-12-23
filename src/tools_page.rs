@@ -11,7 +11,7 @@ pub fn write() -> Result<()> {
     for tool in crate::build_tools()?.registered_tools() {
         let tool = serde_json::to_value(tool.definition())?;
         let name = tool["name"].as_str().unwrap_or("");
-        let description = tool["description"].as_str().unwrap_or("").replace('\n', "\n> ");
+        let description = tool["description"].as_str().unwrap_or("").replace('\n', "\n>\n> ");
         if let Some(lua) = lua_tools.iter().find(|t| t.name == name) {
             let access = match lua.access.as_str() {
                 "read" => "read: looks at the game, changes nothing",
@@ -19,8 +19,9 @@ pub fn write() -> Result<()> {
                 _ => "ask: changes the game, and a human says yes every time",
             };
             game.push_str(&format!(
-                "\n### `{}`\n\n- **Access:** {access}\n- **Code:** [`tools/{name}.lua`](../tools/{name}.lua)\n\n> {description}\n",
-                lua.signature()
+                "\n### `{}`\n\n- **Access:** {access}\n- **Code:** [`tools/{name}.lua`](../tools/{name}.lua)\n\n> {description}\n{}",
+                lua.signature(),
+                if lua.inputs.is_empty() { String::new() } else { format!("\nInputs:\n\n{}\n", lua.input_lines()) }
             ));
         } else {
             harness.push_str(&format!("\n### `{name}`\n\n> {description}\n"));
