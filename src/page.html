@@ -111,7 +111,7 @@ function readable(value) {
   return JSON.stringify(value, null, 2);
 }
 
-// Turn one line of the log into a timeline entry, or null if it isn't interesting.
+// Turn one line of the log into timeline entries: usually one, none if it isn't interesting.
 function toEntry(line, spans) {
   const kind = line.fields.content_kind, content = line.fields.content;
   const toolSpan = spans.findLast(s => s["tool.name"]);
@@ -120,7 +120,10 @@ function toEntry(line, spans) {
   if (kind === "prompt") {
     let text = content;
     try { text = JSON.parse(content).instruction ?? content; } catch {}
-    return { who: "you", label: "you", text, chat: true };
+    // The harness puts the game state in front of each message (src/state.rs). Show it on its own line.
+    const [, state, message] = text.match(/^<game_state>\n(.*?)\n<\/game_state>\n\n(.*)$/s) ?? [null, null, text];
+    const you = { who: "you", label: "you", text: message, chat: true };
+    return state === null ? [you] : [{ who: "sent", label: "game state", text: state, hint: "sent with your message" }, you];
   }
   if (kind === "model.input") return { who: "sent", label: `sent to model (${content.length.toLocaleString()} characters)`, text: readable(content).replaceAll("\\n", "\n"), hint: "" };
   if (kind === "reasoning") return { who: "model", label: "model thought", text: "The provider encrypts the model's reasoning, so it can't be shown.", hint: "" };
@@ -413,10 +416,10 @@ async function readTrace() {
       session.turns.set(turn["turn.index"], { cost: Number(turn["cost.usd"]), tokens: turn["usage.total_tokens"] ?? 0 });
       if (id === shown) drawCost();
     }
-    const entry = toEntry(line, spans);
-    if (!entry) continue;
-    session.entries.push(entry);
-    if (id === shown) draw(entry);
+    for (const entry of [toEntry(line, spans) ?? []].flat()) {
+      session.entries.push(entry);
+      if (id === shown) draw(entry);
+    }
   }
 }
 

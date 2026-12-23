@@ -36,6 +36,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
 - `src/`: the agent. `cargo run` starts the chat.
   - `main.rs`: startup, the chat loop. `setup.rs`: executor, `.env.local`, OpenRouter client, small helpers.
   - `rcon.rs`: talking to the game. `docs.rs`: `api_docs`.
+  - `state.rs` and `state.lua`: the game state sent to the model with every message.
   - `lua_tools.rs`: turns each file in `tools/` into a tool the model can call. `self_tools.rs`: proposing new ones, and `/approve`, `/discard` and `/remove`.
   - `input.rs`: one queue for what a human types. `web.rs` and `page.html`: the web page at http://127.0.0.1:4747.
   - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.

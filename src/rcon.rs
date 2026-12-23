@@ -1,7 +1,8 @@
 //! Talking to the game over RCON: send a command, get text back. No model in here.
 use crate::setup::Result;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 fn send(stream: &mut TcpStream, id: i32, kind: i32, body: &str) -> Result<()> {
     let size = (4 + 4 + body.len() + 2) as i32;
@@ -29,7 +30,9 @@ fn receive(stream: &mut TcpStream) -> Result<(i32, String)> {
 fn rcon(command: &str) -> Result<String> {
     let address = std::env::var("FACTORIO_RCON_ADDR")?;
     let password = std::env::var("FACTORIO_RCON_PASSWORD")?;
-    let mut stream = TcpStream::connect(address)?;
+    // Every chat message waits for this, so give up after 5 seconds if the server is unreachable.
+    let address = address.to_socket_addrs()?.next().ok_or("FACTORIO_RCON_ADDR has no address")?;
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))?;
     send(&mut stream, 1, 3, &password)?; // type 3 = log in
     let (id, _) = receive(&mut stream)?;
     if id == -1 {

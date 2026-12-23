@@ -8,7 +8,8 @@
 //! # How it fits together
 //!
 //! 1. You type a question, in the terminal or on the web page. `input` queues it. The
-//!    chat loop in this file sends it to the model through OpenRouter.
+//!    chat loop in this file adds the current game state (`state`) and sends both to the model
+//!    through OpenRouter.
 //! 2. The model calls tools. nanocode runs them, and `show` prints each call and result.
 //! 3. Tools that touch the game send Lua through `rcon`, the only file that talks to Factorio.
 //! 4. Game tool calls, proposals and approvals are logged by `audit` to data/actions.jsonl.
@@ -27,6 +28,7 @@
 //! - `docs`: `api_docs`, the agent's search of the Factorio API.
 //! - `tools_page`: writes docs/tools.md.
 //! - `rcon`: talks to the game.
+//! - `state`: the game state sent with every message (state.lua says what's in it).
 //! - `audit`: the action log.
 //! - `input`: one queue for everything a human types, wherever they type it.
 //! - `web`: the web page (page.html): chat, and what the model is sent, says and calls.
@@ -38,6 +40,7 @@ mod lua_tools;
 mod rcon;
 mod self_tools;
 mod setup;
+mod state;
 mod tools_page;
 mod web;
 
@@ -118,8 +121,9 @@ fn main() -> Result<()> {
             }
 
             web::BUSY.store(true, Ordering::SeqCst);
+            let message = state::with_state(&question);
             // Print tool calls and results while we wait for the model's answer.
-            let mut result = std::pin::pin!(agent.prompt(question.as_str()).await?.result());
+            let mut result = std::pin::pin!(agent.prompt(message.as_str()).await?.result());
             let result = loop {
                 nanocode_sync::select! {
                     Some(event) = events.recv() => show(&event.kind, event.payload.get()),
