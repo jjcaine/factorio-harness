@@ -27,7 +27,9 @@ Every tool call and its result is printed in your terminal and shown on a local 
 4. You type `/approve <name>`. The harness saves the tool in `tools/` and commits it to git.
 5. The agent can now run it whenever it's useful. Any change to the code needs a new approval.
 
-The model has no tool for approving, so it can't approve its own work. **Read the Lua before you approve it:** approved tools can do anything to your save.
+To delete a draft, type `/discard <name>`. To delete a tool, type `/remove <name>`: git keeps the old code. You can add a reason after the name, and the agent gets to read it. The web page has buttons for all three.
+
+The model has no tool for any of these, so it can't approve its own work. **Read the Lua before you approve it:** approved tools can do anything to your save.
 
 ## Run it
 

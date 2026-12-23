@@ -16,13 +16,14 @@
 //!
 //! Every game tool is a Lua file in tools/. When none fits, the model drafts a new one, which waits in
 //! data/proposed/. Your `/approve <name>` is caught in this file, before the model sees it. It moves
-//! the draft to tools/, and the model can use it from its next turn.
+//! the draft to tools/, and the model can use it from its next turn. `/discard <name>` deletes a draft and
+//! `/remove <name>` deletes a tool.
 //!
 //! # The files
 //!
-//! - `main`: starts the agent, runs the chat loop, catches `/approve`. `build_tools` lists every tool.
+//! - `main`: starts the agent, runs the chat loop, catches your commands. `build_tools` lists every tool.
 //! - `lua_tools`: reads the Lua files in tools/, shows them to the model, checks inputs and runs them.
-//! - `self_tools`: how the agent proposes a tool and a human approves it.
+//! - `self_tools`: how the agent proposes a tool, and a human approves, discards or removes it.
 //! - `docs`: `api_docs`, the agent's search of the Factorio API.
 //! - `tools_page`: writes docs/tools.md.
 //! - `rcon`: talks to the game.
@@ -45,7 +46,7 @@ use docs::api_docs;
 use lua_tools::AddedLater;
 use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
-use self_tools::{approve, propose_tool};
+use self_tools::{human_command, propose_tool};
 use setup::{Result, data_dir};
 use std::sync::atomic::Ordering;
 
@@ -103,21 +104,16 @@ fn main() -> Result<()> {
 
             web::NOTE.lock().unwrap().clear();
 
-            // `/approve <name>` is handled here, by the harness. The model only hears about it after.
-            if let Some(name) = question.strip_prefix("/approve") {
-                match approve(name.trim()) {
-                    Ok(tool) => {
-                        question = format!(
-                            "[harness] A human approved `{}`. You can call it now; use this version's inputs. Run it if it helps with what they asked.\n\n{}\n{}",
-                            tool.signature(), tool.model_description(), tool.input_lines()
-                        );
-                    }
-                    Err(e) => {
-                        eprintln!("not approved: {e}\n");
-                        *web::NOTE.lock().unwrap() = format!("not approved: {e}");
-                        question.clear();
-                        continue;
-                    }
+            // `/approve`, `/discard` and `/remove` are handled here, by the harness. The model only
+            // hears about it after.
+            match human_command(&question) {
+                None => {} // an ordinary message
+                Some(Ok(news)) => question = news,
+                Some(Err(e)) => {
+                    eprintln!("not done: {e}\n");
+                    *web::NOTE.lock().unwrap() = format!("not done: {e}");
+                    question.clear();
+                    continue;
                 }
             }
 

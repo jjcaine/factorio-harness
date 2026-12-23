@@ -68,7 +68,7 @@
     <div id="pending" hidden></div>
     <div id="note" hidden></div>
     <form id="form">
-      <textarea id="text" rows="2" aria-label="Message" placeholder="Ask about your factory, or /approve <name>"></textarea>
+      <textarea id="text" rows="2" aria-label="Message" placeholder="Ask about your factory, or /approve, /discard or /remove <name>"></textarea>
       <button>Send</button>
     </form>
   </section>
@@ -146,12 +146,11 @@ function open(title, text, row) {
 
 // Open a tool or a draft: a form to run it, with its code below.
 function openTool(tool, draft, row, message) {
-  open(tool.name, `${tool.signature}\n${draft ? `To approve it, send: /approve ${tool.name}\n` : ""}\n${tool.file}`, row);
-  if (!tool.inputs) return; // a broken file: nothing to run
+  open(tool.name, `${tool.signature}\n\n${tool.file}`, row);
   const box = $("runner"), fields = [];
   box.replaceChildren();
   box.hidden = false;
-  for (const input of tool.inputs) {
+  for (const input of tool.inputs ?? []) {
     const label = el("label", "", input.name);
     const field = el(input.kind === "boolean" ? "select" : "input", "", "");
     if (input.kind === "boolean") for (const v of ["", "true", "false"]) field.append(el("option", "", v));
@@ -167,7 +166,28 @@ function openTool(tool, draft, row, message) {
   result.id = "result";
   result.hidden = !message;
   send.hidden = true;
-  box.append(run, send, result);
+  run.hidden = !tool.inputs; // a broken file can't run, but it can be removed
+  // These fill in the chat box, so there's room for a reason and nothing happens until Send.
+  const command = (label, line) => {
+    const button = el("button", "", label);
+    button.onclick = async () => {
+      const state = await (await fetch("/state")).json();
+      const now = (draft ? state.drafts : state.tools).find(t => t.name === tool.name);
+      if (now?.file !== tool.file) return reopen(tool, draft, box, run);
+      const typed = $("text").value.trim();
+      if (typed && !typed.startsWith("/")) {
+        result.hidden = false;
+        result.className = "bad";
+        result.textContent = "There's already a message in the chat box. Send it or clear it first.";
+        return;
+      }
+      $("text").value = `${line} ${tool.name} `;
+      $("text").focus();
+    };
+    return button;
+  };
+  const commands = draft ? [command("Approve…", "/approve"), command("Discard…", "/discard")] : [command("Remove…", "/remove")];
+  box.append(run, send, ...commands, result);
 
   let ran = null; // the inputs and result of the last run, for "Send to agent"
   run.onclick = async () => {
@@ -217,8 +237,8 @@ async function reopen(tool, draft, box, run) {
   const state = await (await fetch("/state")).json();
   if (!box.contains(run) || box.hidden) return; // they already moved on to something else
   const now = (draft ? state.drafts : state.tools).find(t => t.name === tool.name);
-  if (now) openTool(now, draft, null, "Not run: the code changed since you opened it. This is the new version. Read it, then run it.");
-  else open(tool.name, "Not run: this file is gone. If it was a draft, it may have been approved: look under Game tools.");
+  if (now) openTool(now, draft, null, "Nothing was done: the code changed since you opened it. This is the new version. Read it first.");
+  else open(tool.name, "Nothing was done: this file is gone. A draft may have been approved (look under Game tools) or discarded.");
 }
 
 function addRow(parent, who, label, hint, text, inner) {

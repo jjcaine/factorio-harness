@@ -1,9 +1,10 @@
 //! How the agent writes its own tools.
 //!
 //! The agent proposes a Lua file, which waits in data/proposed/. When a human types `/approve <name>`
-//! the harness (not the agent) moves it to tools/ and commits it. Only files in tools/ can run.
+//! the harness (not the agent) moves it to tools/ and commits it. The agent can only run files in tools/.
+//! `/discard <name>` deletes a draft and `/remove <name>` deletes an approved tool. A reason can follow the name.
 use crate::audit::audit;
-use crate::lua_tools::{LuaTool, REPO, load, parse};
+use crate::lua_tools::{LuaTool, REPO, check_name, load, parse};
 use crate::setup::data_dir;
 
 #[nanocode::tool(
@@ -31,9 +32,9 @@ pub async fn propose_tool(name: String, lua: String) -> std::io::Result<String> 
     result.map_err(std::io::Error::other)
 }
 
-/// `/approve <name>`: only the chat loop calls this, when a human types it. It is not a tool, so
+/// `/approve <name>`: only the chat loop gets here, when a human types it. It is not a tool, so
 /// the model can't. Installs the proposed file, refreshes docs/tools.md and commits those two files.
-pub fn approve(name: &str) -> Result<LuaTool, String> {
+fn approve(name: &str) -> Result<LuaTool, String> {
     let proposed = format!("{}/proposed/{name}.lua", data_dir());
     let file = std::fs::read_to_string(&proposed).map_err(|_| format!("nothing called {name:?} is waiting for approval"))?;
     let tool = parse(name, &file)?; // also checks the name, before it is used to write a file
@@ -44,15 +45,72 @@ pub fn approve(name: &str) -> Result<LuaTool, String> {
         .map_err(|e| e.to_string())?;
     audit("approve_tool", &serde_json::json!({ "name": name, "file": file }), Some(true), "/approve", &Ok("installed".to_string()));
 
-    if let Err(e) = crate::tools_page::write() {
-        eprintln!("\x1b[31mWARNING: could not refresh docs/tools.md: {e}\x1b[0m");
-    }
-    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(REPO).args(args).status().is_ok_and(|s| s.success());
-    let message = format!("tool: {name} (written by the agent, approved by a human)");
-    if git(&["add", "--", &installed, "docs/tools.md"]) && git(&["commit", "--quiet", "-m", &message, "--", &installed, "docs/tools.md"]) {
+    if commit(&installed, &format!("tool: {name} (written by the agent, approved by a human)")) {
         eprintln!("approved: {installed} is installed and committed\n");
     } else {
         eprintln!("\x1b[31mWARNING: {installed} is installed, but git could not commit it\x1b[0m\n");
     }
     Ok(tool)
+}
+
+/// `/discard <name> <reason>`: delete a draft. Its code stays in the action log.
+fn discard(name: &str, reason: &str) -> Result<(), String> {
+    check_name(name)?;
+    let draft = format!("{}/proposed/{name}.lua", data_dir());
+    let file = std::fs::read_to_string(&draft).map_err(|_| format!("there is no draft called {name:?}"))?;
+    std::fs::remove_file(&draft).map_err(|e| e.to_string())?;
+    let input = serde_json::json!({ "name": name, "file": file, "reason": reason });
+    audit("discard_tool", &input, Some(true), "/discard", &Ok("discarded".to_string()));
+    eprintln!("discarded: {name}; its code is still in data/actions.jsonl\n");
+    Ok(())
+}
+
+/// `/remove <name> <reason>`: delete a tool from tools/ and commit that. Git and the action log keep the code.
+fn remove(name: &str, reason: &str) -> Result<(), String> {
+    check_name(name)?;
+    let installed = format!("tools/{name}.lua");
+    let path = format!("{REPO}/{installed}");
+    let file = std::fs::read_to_string(&path).map_err(|_| format!("there is no approved tool called {name:?}"))?;
+    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    let input = serde_json::json!({ "name": name, "file": file, "reason": reason });
+    audit("remove_tool", &input, Some(true), "/remove", &Ok("removed".to_string()));
+    if commit(&installed, &format!("tool: remove {name}")) {
+        eprintln!("removed: {installed} is deleted and that is committed\n");
+    } else {
+        eprintln!("\x1b[31mWARNING: {installed} is deleted, but git could not commit that\x1b[0m\n");
+    }
+    Ok(())
+}
+
+/// Refresh docs/tools.md and commit it with one tool file, added, changed or deleted. Nothing else goes in.
+fn commit(tool_file: &str, message: &str) -> bool {
+    if let Err(e) = crate::tools_page::write() {
+        eprintln!("\x1b[31mWARNING: could not refresh docs/tools.md: {e}\x1b[0m");
+    }
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(REPO).args(args).status().is_ok_and(|s| s.success());
+    git(&["add", "-A", "--", tool_file, "docs/tools.md"]) && git(&["commit", "--quiet", "-m", message, "--", tool_file, "docs/tools.md"])
+}
+
+/// Run a `/approve`, `/discard` or `/remove` that a human typed. `None` means the line is an ordinary
+/// message. `Ok` holds what to tell the model about it.
+pub fn human_command(line: &str) -> Option<Result<String, String>> {
+    let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    let rest = rest.trim();
+    let (name, reason) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let reason = reason.trim();
+    let why = if reason.is_empty() { "They gave no reason.".to_string() } else { format!("Their reason: {reason}") };
+    let next = "Reply in one short line. Propose a replacement only if their reason asks for one.";
+    match command {
+        "/approve" => Some(approve(rest).map(|tool| {
+            format!(
+                "[harness] A human approved `{}`. You can call it now; use this version's inputs. Run it if it helps with what they asked.\n\n{}\n{}",
+                tool.signature(), tool.model_description(), tool.input_lines()
+            )
+        })),
+        "/discard" => Some(discard(name, reason).map(|()| format!("[harness] A human discarded your draft `{name}`. {why}\n{next}"))),
+        "/remove" => Some(remove(name, reason).map(|()| {
+            format!("[harness] A human removed the tool `{name}`. Don't call it, even if it is still in your list. {why}\n{next}")
+        })),
+        _ => None,
+    }
 }

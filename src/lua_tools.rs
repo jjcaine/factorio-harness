@@ -48,8 +48,8 @@ pub struct Input {
     pub about: String, // what it means; also empty in older files
 }
 
-/// Read a tool file. Anything wrong with it is an error that says what to fix.
-pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
+/// Refuse names that can't be a tool.
+pub fn check_name(name: &str) -> std::result::Result<(), String> {
     // Names become file names, so only allow a-z, 0-9 and _. This also rules out "../".
     // nanocode won't start with a name that begins with _ or is very long, so refuse those here.
     let letters_ok = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
@@ -59,6 +59,12 @@ pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
     if TAKEN_NAMES.contains(&name) {
         return Err(format!("the name {name} is already taken by the harness or nanocode"));
     }
+    Ok(())
+}
+
+/// Read a tool file. Anything wrong with it is an error that says what to fix.
+pub fn parse(name: &str, file: &str) -> std::result::Result<LuaTool, String> {
+    check_name(name)?;
     // A stray control character can hide code from a human: a carriage return, for example, ends a
     // Lua comment but makes the terminal overwrite the line. So allow only newlines and tabs.
     if file.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
