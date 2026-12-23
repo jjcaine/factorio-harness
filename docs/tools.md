@@ -25,7 +25,7 @@ One Lua file each, in `tools/`. The access level is what the file says about its
 - **Access:** read: looks at the game, changes nothing
 - **Code:** [`tools/nearby_resources.lua`](../tools/nearby_resources.lua)
 
-> Finds nearby resource patches and ranks them by distance from the player
+> Maps resources and water within 250 tiles; limit caps deposits returned (default 12), water capped at 4
 
 ### `position()`
 
