@@ -41,7 +41,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
   - `input.rs`: one queue for what a human types. `web.rs` and `page.html`: the web page at http://127.0.0.1:4747.
   - `audit.rs`: the action log. `tools_page.rs`: writes `docs/tools.md`.
 - `docs/tools.md`: every tool the agent has. Generated: run `cargo run -- --docs` after changing a tool, never edit by hand.
-- `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs, what it returns, and access (`read`, `act` or `ask`). The agent's own need `/approve`.
+- `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs, what it returns, and access (`read`, `act` or `ask`). The agent's own need `/approve`. The primitives (`spawn_body`, `look`, `find`, `walk_to`, `mine`, `place`, `put`, `take`) act through the agent's own character, kept in the game's `storage.agent_body`.
 - The nanocode tour John ran (`examples/`: tools, events, resume, code mode, chat, remote hands) is at the tag `nanocode-tour`.
 - `devlog/`: the daily story.
 - `.env.local` (gitignored): `OPENROUTER_API_KEY`, `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.
@@ -62,6 +62,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
 - A Lua error comes back as normal text, not a failure, so check for `Cannot execute command`.
 - `table_to_json` writes an empty list as `{}`. Parse leniently and test with no players online.
 - `game.planets` is userdata: iterate with `pairs`, not `table_size`.
+- One RCON call is one instant of game time. A tool that needs time prints `NOT DONE` and is run again (see `src/lua_tools.rs`); each round trip takes about 0.3 seconds.
 - +y points **south**. Compute compass directions in the tool, not in the model.
 - Tools should report how fresh their data is and refuse stale data.
 - Read tools stay read-only. Any action that changes the game must be explicit and visible to John.

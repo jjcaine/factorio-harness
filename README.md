@@ -1,21 +1,25 @@
 # factorio-harness
 
-An AI agent you chat with while you play Factorio. It can look at your game, mark things on your map, and write its own tools, which run only after you approve them.
+An AI agent you chat with while you play Factorio. It has its own character in your game, so it can walk around, mine and move items. It can also write its own tools, which run only after you approve them.
 
 I'm building it in public to learn how agent harnesses work, one piece at a time. Factorio stands in for any live system an agent might help run. It's written in Rust, with [nanocode](https://github.com/nanocodexyz/nanocode) as a library.
 
-**Status (2026-12-23): early.** Chat, the web page and the game tools work in a real game. The agent has written two of the tools in use, `nearby_resources` and `available_recipes`.
+**Status (2026-12-23): early.** Chat, the web page and the game tools work in a real game. The agent can get a body, mine ore and work a furnace; finding things and walking to them is new. It has written three of the tools in use: `nearby_resources`, `available_recipes` and `player_status`.
 
 ## What it can do
 
 | | Tools | Asks you first? |
 |---|---|---|
-| **Read the game** | `evolution` (how strong the biters are), `position` (where online players are standing), `nearby_resources` (the closest ore patches and water), `available_recipes` (what a player has unlocked). The agent wrote the last two | No |
-| **Act in the game** | `mark` and `unmark` (map tags) | No, they can be undone |
+| **Read the game** | `evolution` (how strong the biters are), `nearby_resources` (the closest ore patches and water), `available_recipes` (what a player has unlocked), `player_status` (where a player is, and their health). The agent wrote the last three | No |
+| **See through its own character** | `look` (what's in reach), `find` (where something is) | No |
+| **Act with its own character** | `spawn_body` (appear next to you), `walk_to`, `mine`, `place`, `put` and `take` (move items into and out of buildings) | No. It can also pick up your buildings and take your items |
+| **Talk to you in the game** | `mark` and `unmark` (map tags) | No, they can be undone |
 | | `say` (post to game chat) | Yes, every time |
 | **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool` (write a new game tool) | Yes, before each new version can run |
 
 [`docs/tools.md`](docs/tools.md) always has the current list. Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what each input means, what comes back, and whether it reads the game, acts on it, or asks you first.
+
+Every message you send also carries a short snapshot of the game: where everyone is, what they carry, what's in reach, nearby enemies and research. `src/state.lua` decides what's in it.
 
 Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
 
@@ -61,9 +65,10 @@ The harness talks to the game through Lua console commands, and **those turn off
 ## How it fits together
 
 ```
-you ──> main.rs (chat loop) ──> model, through OpenRouter
-           │                       │ calls tools
-           │ /approve              ├──> docs.rs ─────> Factorio API docs
+you ──> main.rs (chat loop, adds the game state) ──> model, through OpenRouter
+           │                                         │ calls tools
+           │ /approve              ┌─────────────────┘
+           │                       ├──> docs.rs ─────> Factorio API docs
            ▼                       ├──> self_tools.rs ──> drafts, waiting for you
         tools/*.lua ──> lua_tools.rs <──┘
                             │

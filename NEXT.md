@@ -1,4 +1,4 @@
-**Next: restart `cargo run`, join the game, and ask "what am I carrying?" at http://127.0.0.1:4747. The agent should answer from the game state sent with your message, without calling a tool. Then pick: the after-action "what changed" line, or the primitives (first decide whose body the agent uses).**
+**Next: restart `cargo run` and ask at http://127.0.0.1:4747: "put your plates in the iron chest". The agent should `find` it, `walk_to` it and `put`. Then pick rung 3: `craft` and `set_recipe`, using the same waiting as `walk_to`.**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -17,12 +17,19 @@
 - Tool files explain each input and say what comes back (`-- returns:`). The model reads all of it, and new proposals without it are refused. Our five tools are updated; the agent has re-proposed `available_recipes`, with good explanations (2026-12-23).
 - `/discard <name>` deletes a draft and `/remove <name>` deletes a tool, with an optional reason the agent gets to read. The web page has buttons that fill in the command. Tested in a clone; not yet in a real chat (2026-12-23).
 - Game state push: every message to the model starts with a short snapshot of the game (`src/state.lua`), shown in the terminal and on the web page. Tested against the live game with a stand-in player; not yet with a real player online or a real model answer (2026-12-23).
+- Primitives, rung 1: `spawn_body`, `mine`, `place`, `put` and `take`, written by hand as examples. The agent has its own character, and the game state shows its body, inventory and the buildings it can reach. Tested in the live game by running the Lua directly. The model has used `spawn_body` and `mine`; not yet the others (2026-12-23).
+- `look`: what's around the agent's body now, with coordinates, contents and status. Added because on its first real run the model mined 10 ore, then couldn't find the furnace: the game state was from before it had a body (2026-12-23).
+- Primitives, rung 2: `find` (coordinates of anything within 250 tiles) and `walk_to`. A tool that needs game time prints `NOT DONE` and the harness runs it again until it's finished (`send_to_game` in `src/lua_tools.rs`). Tested in the live game, including getting stuck at water; not yet by the model (2026-12-23).
 
 ## Parked (not now)
 - Waiting drafts: `gather_iron_ore` works, but `ground_remaining` means loose items on the ground, not ore left in the patch.
 - After each action, send the model only what changed (inventory, ore), measured by the harness and not by the tool.
-- Primitive action tools, written by hand as examples: `walk_to`, `mine`, `craft`, `place`, `put`/`take`, `set_recipe`. Open: whose body (John's or the agent's own character), and how to save a sequence as a tool, since one Lua call can't wait for game time to pass.
+- Primitives, rung 3: `craft` and `set_recipe`. Mining at real hand speed. After that: how to save a sequence as a tool, since one Lua call can't wait for game time to pass.
+- The server's `far-reach` mod gives players 123 extra tiles of reach. The agent's character has the normal reach (10, or 2.7 for ore).
 - The agent testing its own drafts (`try_draft`).
+- `walk_to` goes in a straight line. Pathfinding (`LuaSurface.request_path`) answers through an event, which needs more thought.
+- If the harness quits in the middle of a walk, the character keeps walking until something stops it.
+- `propose_tool` doesn't tell the agent about `NOT DONE` yet, so its own tools can't wait for game time.
 - A separate test save for trying drafts. Today they run in the real game, and `read` is only the draft's own claim.
 - The agent can't read the source of existing tools, so in a new chat it can't easily fix one it wrote earlier.
 - nanocode also gives the agent sub-agent tools (`spawn_agent` and others) we never asked for. Find out whether they can be turned off.

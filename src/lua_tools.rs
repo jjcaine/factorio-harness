@@ -12,6 +12,10 @@
 //!
 //! The Lua below that runs inside the game. It gets its inputs in a table called `args`, answers with
 //! `rcon.print(...)`, and fails with `error("why", 0)`.
+//!
+//! One run is a single instant in the game. A tool that needs time to pass, like walking, prints
+//! `NOT DONE`, and the harness runs it again shortly after, until it prints something else. `attempt`
+//! is 1 on the first run, then 2, 3 and so on. The model sees one call and one result.
 use crate::audit::audit;
 use crate::rcon::{lua_escape, run_lua};
 use crate::setup::{data_dir, shorten};
@@ -22,6 +26,7 @@ use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The repo's folder. `env!` is filled in when the program is compiled.
 pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
@@ -219,21 +224,34 @@ async fn run(name: &str, args: Value) -> std::result::Result<String, String> {
         let reason = answer.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("no reason given");
         Err(format!("declined by a human: {reason}"))
     } else {
-        send_to_game(&tool, &args)
+        // This may wait for the game, so do it on another thread and keep the chat running.
+        // `move` hands the closure its own copies, because it may outlive this function.
+        let args = args.clone();
+        nanocode::platform::spawn_blocking(move || send_to_game(&tool, &args)).await.map_err(|e| e.to_string())?
     };
     // Log `read` tools too: `read` is only what the file says about itself.
     audit(name, &args, approved, &answer, &result);
     result
 }
 
-/// Run a tool's Lua in the game with these inputs.
+/// Run a tool's Lua in the game with these inputs, again and again while it says it's not done.
 fn send_to_game(tool: &LuaTool, args: &Value) -> std::result::Result<String, String> {
-    // `args` goes on the same line as the first comment, so line numbers in Lua errors match the file.
-    let reply = run_lua(&format!("local args = helpers.json_to_table(\"{}\") {}", lua_escape(&args.to_string()), tool.file))?;
-    match reply.as_str() {
-        "" => Err("the tool printed nothing; it must call rcon.print(...)".to_string()),
-        _ => Ok(shorten(&reply)),
+    const LONGEST: Duration = Duration::from_secs(30); // tools should give up sooner, and clean up
+    let args = lua_escape(&args.to_string());
+    let started = Instant::now();
+    for attempt in 1.. {
+        // The inputs go on the same line as the first comment, so line numbers in Lua errors match the file.
+        let reply = run_lua(&format!("local attempt, args = {attempt}, helpers.json_to_table(\"{args}\") {}", tool.file))?;
+        match reply.as_str() {
+            "" => return Err("the tool printed nothing; it must call rcon.print(...)".to_string()),
+            "NOT DONE" if started.elapsed() > LONGEST => {
+                return Err(format!("still not done after {} seconds, so the harness stopped waiting", LONGEST.as_secs()));
+            }
+            "NOT DONE" => std::thread::sleep(Duration::from_millis(50)),
+            _ => return Ok(shorten(&reply)),
+        }
     }
+    unreachable!("`1..` never ends")
 }
 
 /// Why a human's run gave no result.

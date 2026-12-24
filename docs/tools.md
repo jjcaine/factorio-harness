@@ -33,6 +33,29 @@ Inputs:
 
 - planet (string): lowercase planet name, e.g. nauvis; it must exist in this game already
 
+### `find(name: string, limit?: integer)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/find.lua`](../tools/find.lua)
+
+> Finds the nearest things with this name around your own character, also far beyond your reach: your team's buildings, ore, trees or rocks. Use it to get coordinates for `walk_to`, `put` or `take`. For an overview of all ore patches use `nearby_resources`.
+>
+> Returns: JSON {name, total, ore_left?, nearest: [{x, y, distance, in_reach}]}. x and y are centers, in tiles; +y is south. Sorted nearest first; distance is rounded to half a tile. It searches 250 tiles around you, only where your team has explored. total is how many there are (for ore, the number of tiles, and ore_left is the units in them). total 0 means none. in_reach means you can use it from where you stand. If false, walk there first.
+
+Inputs:
+
+- name (string): exact game name, such as iron-chest, stone-furnace, iron-ore or big-rock; "tree" means any tree
+- limit (integer, optional): the most to return, 1 to 20 (default 5)
+
+### `look()`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/look.lua`](../tools/look.lua)
+
+> Shows what is around your own character right now: buildings within reach with their coordinates and contents, and what you can mine. For things further away use `find`. Use it to get the x and y for put and take, and to check whether a furnace has fuel. The game state in the chat is from before your turn started, so call this after spawning or whenever things have changed.
+>
+> Returns: JSON {position: {x, y}, health, inventory: {item: count}, empty_slots, mineable: [{name, left, distance}], buildings: [{name, x, y, distance, status?, holds?: {item: count}}], buildings_not_shown}. x and y are centers, in tiles; +y is south. Lists are sorted nearest first; distance is rounded to half a tile. buildings has at most 20, only your team's, and only those within your reach (10 tiles). mineable is what `mine` can get from where you stand: left is ore units, or a number of trees or rocks. status is the game's own word, such as working, no_fuel or no_ingredients. holds is missing if the building is empty.
+
 ### `mark(planet: string, x: number, y: number, text: string)`
 
 - **Access:** act: changes the game without asking
@@ -49,6 +72,20 @@ Inputs:
 - y (number): tiles; +y is south
 - text (string): what the tag says, 1 to 100 characters; `[agent]` is added for you
 
+### `mine(name: string, count?: integer)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/mine.lua`](../tools/mine.lua)
+
+> Your character mines the nearest thing with this name within its reach, by hand: ore, trees, rocks, or a building of your own team (which picks it up, with its contents). Don't pick up buildings a human placed unless they asked.
+>
+> Returns: JSON {gained: {item: count}, times, left_in_reach, stopped?}. gained is measured from your inventory before and after. left_in_reach is what is still there to mine from where you stand: ore units for ore, otherwise a number of things. stopped says why it ended early. Fails if nothing was mined, and says how far away the nearest one is.
+
+Inputs:
+
+- name (string): what to mine, such as iron-ore, coal, stone or stone-furnace; "tree" means any tree
+- count (integer, optional): how many times to mine, 1 to 10 (default 1). For ore that is one ore each; otherwise one tree, rock or building each.
+
 ### `nearby_resources(planet: string, limit?: integer)`
 
 - **Access:** read: looks at the game, changes nothing
@@ -60,6 +97,22 @@ Inputs:
 
 - planet (string): no explanation
 - limit (integer, optional): no explanation
+
+### `place(item: string, x: number, y: number, direction?: string)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/place.lua`](../tools/place.lua)
+
+> Your character places one building from its inventory on the ground. It must be within your building reach, and the spot must be free.
+>
+> Returns: JSON {placed, position: {x, y}, direction?, left_in_inventory}. position is where it really is: the game snaps buildings to the grid. direction is missing for buildings that don't turn. Fails if the spot is blocked, and says what is there.
+
+Inputs:
+
+- item (string): the item to place, such as stone-furnace; you must be carrying it
+- x (number): where the center of the building goes, in tiles
+- y (number): where the center of the building goes, in tiles; +y is south
+- direction (string, optional): north, east, south or west (default north); matters for belts, inserters, drills and pumps
 
 ### `player_status(player: string)`
 
@@ -74,6 +127,22 @@ Inputs:
 
 - player (string): exact player name; may identify an online or offline player.
 
+### `put(item: string, count: integer, x: number, y: number)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/put.lua`](../tools/put.lua)
+
+> Your character moves items from its inventory into a building within reach: fuel or ore into a furnace, ingredients into an assembler, anything into a chest. The game picks the right slot. Get x and y from `look`; if it is out of reach, `walk_to` it first.
+>
+> Returns: JSON {into, moved, left_in_inventory, now_holds: {item: count}}. moved can be less than count if the building is full or you have fewer. now_holds is everything in the building after. Fails if nothing moved.
+
+Inputs:
+
+- item (string): what to put in, such as coal
+- count (integer): how many, 1 or more
+- x (number): a point on the building, such as its center
+- y (number): a point on the building, such as its center; +y is south
+
 ### `say(message: string)`
 
 - **Access:** ask: changes the game, and a human says yes every time
@@ -87,6 +156,35 @@ Inputs:
 
 - message (string): what to say, 1 to 200 characters; `[agent]` is added for you
 
+### `spawn_body(near?: string)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/spawn_body.lua`](../tools/spawn_body.lua)
+
+> Creates your own character in the game, standing next to a human player. You need it before you can mine, place, put or take. It starts with an empty inventory, can be hurt and can die. Call this only when the game state says you have no body. Then call `look` to see what is within reach.
+>
+> Returns: JSON {surface, position: {x, y}, next_to}. Position is the center of your character, in tiles. Fails if you already have a body, and says where it is.
+
+Inputs:
+
+- near (string, optional): player name to appear next to; required unless exactly one player is online
+
+### `take(item: string, count: integer, x: number, y: number)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/take.lua`](../tools/take.lua)
+
+> Your character moves items from a building within reach into its own inventory: plates out of a furnace, anything out of a chest. Get x and y from `look`; if it is out of reach, `walk_to` it first.
+>
+> Returns: JSON {from, moved, now_in_inventory, still_holds: {item: count}}. moved can be less than count if the building has fewer or your inventory is full. still_holds is everything in the building after. Fails if nothing moved, and says what the building holds.
+
+Inputs:
+
+- item (string): what to take, such as iron-plate
+- count (integer): the most to take, 1 or more
+- x (number): a point on the building, such as its center
+- y (number): a point on the building, such as its center; +y is south
+
 ### `unmark(id: integer)`
 
 - **Access:** act: changes the game without asking
@@ -99,6 +197,21 @@ Inputs:
 Inputs:
 
 - id (integer): the id that `mark` returned
+
+### `walk_to(x: number, y: number, within?: number)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/walk_to.lua`](../tools/walk_to.lua)
+
+> Your character walks in a straight line to a spot and stops close to it, at about 9 tiles per second. Use it when something is out of reach; get coordinates from `find` or `look`. It can't go around obstacles: if it gets stuck, walk to a spot beside the obstacle first.
+>
+> Returns: JSON {arrived, position: {x, y}, distance_left, walked, stopped?}. position is where you are now. Comes back when the walk is over. arrived false means it stopped early: stopped says why, and what is in the way. It gives up after 20 seconds; call it again to go on.
+
+Inputs:
+
+- x (number): where to go, in tiles
+- y (number): where to go, in tiles; +y is south
+- within (number, optional): stop when this close to the spot, 2 to 10 tiles (default 2)
 
 ## Harness tools
 

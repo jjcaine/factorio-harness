@@ -30,42 +30,59 @@ end
 add("tick " .. game.tick .. " (60 ticks = 1 second)")
 if #game.connected_players == 0 then add("no players online") end
 
+-- What a character carries and can reach. Used for the agent's own character and for each player's.
+local function body(character)
+  local surface, position = character.surface, character.position
+  add("  health: " .. math.floor(character.health) .. " of " .. math.floor(character.max_health) .. (character.in_combat and ", in combat" or ""))
+
+  local inventory, items = character.get_main_inventory(), {}
+  for _, item in pairs(inventory.get_contents()) do
+    local name = item.quality == "normal" and item.name or item.name .. " (" .. item.quality .. ")"
+    items[name] = item.count
+  end
+  add("  inventory: " .. list(items, 20) .. "; empty slots: " .. inventory.count_empty_stacks())
+
+  -- Hand-mining reaches less far than building or opening a machine.
+  local ore = {}
+  for _, tile in pairs(surface.find_entities_filtered{type = "resource", position = position, radius = character.resource_reach_distance}) do
+    ore[tile.name] = (ore[tile.name] or 0) + tile.amount
+  end
+  add("  resources left in the ground within mining reach (" .. round(character.resource_reach_distance) .. " tiles): " .. list(ore, 5))
+
+  local built, places = {}, {}
+  for _, entity in pairs(surface.find_entities_filtered{force = character.force, position = position, radius = character.reach_distance}) do
+    if entity.type ~= "character" then
+      built[entity.name] = (built[entity.name] or 0) + 1
+      if #places < 15 then places[#places + 1] = entity.name .. " at x " .. round(entity.position.x) .. ", y " .. round(entity.position.y) end
+    end
+  end
+  add("  buildings within reach (" .. round(character.reach_distance) .. " tiles): " .. list(built, 10))
+  -- `put` and `take` need to know where a building is.
+  if character == storage.agent_body and #places > 0 then add("  their centers (15 at most): " .. table.concat(places, "; ")) end
+end
+
+local function enemy_near(surface, position, force)
+  local enemy = surface.find_nearest_enemy{position = position, max_distance = 100, force = force}
+  add("  nearest enemy: " .. (enemy and enemy.name .. ", " .. where(position, enemy.position) or "none within 100 tiles"))
+end
+
+local me = storage.agent_body -- set by tools/spawn_body.lua
+if me and me.valid then
+  add("you (your own character): on " .. me.surface.name .. " at x " .. round(me.position.x) .. ", y " .. round(me.position.y))
+  body(me)
+  enemy_near(me.surface, me.position, me.force)
+else
+  add("you: no body in the game" .. (me and "; it died or was removed" or ""))
+end
+
 local forces = {} -- research belongs to a team, so list each team once
 for _, player in pairs(game.connected_players) do
   local force, surface, position = player.force, player.physical_surface, player.physical_position
   forces[force.name] = force
-  add("player " .. player.name .. ": on " .. surface.name .. " at x " .. round(position.x) .. ", y " .. round(position.y))
+  add("player " .. player.name .. " (a human): on " .. surface.name .. " at x " .. round(position.x) .. ", y " .. round(position.y))
   if player.physical_vehicle then add("  in vehicle: " .. player.physical_vehicle.name) end
-
-  local character = player.character
-  if not character then
-    add("  no character (dead, or not in a normal body)")
-  else
-    add("  health: " .. math.floor(character.health) .. " of " .. math.floor(character.max_health) .. (character.in_combat and ", in combat" or ""))
-
-    local inventory, items = character.get_main_inventory(), {}
-    for _, item in pairs(inventory.get_contents()) do
-      local name = item.quality == "normal" and item.name or item.name .. " (" .. item.quality .. ")"
-      items[name] = item.count
-    end
-    add("  inventory: " .. list(items, 20) .. "; empty slots: " .. inventory.count_empty_stacks())
-
-    -- Hand-mining reaches less far than building or opening a machine.
-    local ore = {}
-    for _, tile in pairs(surface.find_entities_filtered{type = "resource", position = position, radius = character.resource_reach_distance}) do
-      ore[tile.name] = (ore[tile.name] or 0) + tile.amount
-    end
-    add("  resources left in the ground within mining reach (" .. round(character.resource_reach_distance) .. " tiles): " .. list(ore, 5))
-
-    local built = {}
-    for _, entity in pairs(surface.find_entities_filtered{force = force, position = position, radius = character.reach_distance}) do
-      if entity.type ~= "character" then built[entity.name] = (built[entity.name] or 0) + 1 end
-    end
-    add("  buildings within reach (" .. round(character.reach_distance) .. " tiles): " .. list(built, 10))
-  end
-
-  local enemy = surface.find_nearest_enemy{position = position, max_distance = 100, force = force}
-  add("  nearest enemy: " .. (enemy and enemy.name .. ", " .. where(position, enemy.position) or "none within 100 tiles"))
+  if player.character then body(player.character) else add("  no character (dead, or not in a normal body)") end
+  enemy_near(surface, position, force)
 
   for _, kind in pairs({"entity_under_attack", "entity_destroyed"}) do
     for index, by_type in pairs(player.get_alerts{type = defines.alert_type[kind]}) do
