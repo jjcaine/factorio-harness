@@ -83,7 +83,3 @@ you ──> main.rs (chat loop, adds the game state) ──> model, through Open
 | `tools/` | The game tools, one Lua file each |
 | `devlog/` | The story so far, day by day: what I built, decided and learned |
 | [`NEXT.md`](NEXT.md) | What's done, what's next and what's parked |
-
-## The first attempt
-
-This is the second version. The first grew faster than I could follow, so I archived it at tag [`v0-archive`](https://github.com/jjcaine/factorio-harness/tree/v0-archive) and started over on 2026-12-20. Now each piece goes in only when I ask for it.
