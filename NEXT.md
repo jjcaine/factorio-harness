@@ -1,4 +1,4 @@
-**Next: at http://127.0.0.1:4747, ask "craft a stone furnace and place it near you". The agent should `take` stone from the chest, `craft` and `place`. If that works, `/discard craft_recipe` (the agent's own draft, which crafts with a human's character).**
+**Next: restart `cargo run`, then tell the agent something worth keeping ("we call the furnaces at x 42, y 64 'the smelter'"). It should call `save_note`. Quit, start again and ask "where's the smelter?". Still open: `/discard craft_recipe` (the agent's own draft, which crafts with a human's character), now that `craft` works.**
 
 ## Done
 - Rung 1: `examples/rcon.rs`, a std-only RCON client. `cargo run --example rcon` printed `evolution factor: 0.064309998166895` (2026-12-20).
@@ -21,8 +21,10 @@
 - `look`: what's around the agent's body now, with coordinates, contents and status. Added because on its first real run the model mined 10 ore, then couldn't find the furnace: the game state was from before it had a body (2026-12-23).
 - Primitives, rung 2: `find` (coordinates of anything within 250 tiles) and `walk_to`. A tool that needs game time prints `NOT DONE` and the harness runs it again until it's finished (`send_to_game` in `src/lua_tools.rs`). Tested in the live game, including getting stuck at water; not yet by the model (2026-12-23).
 - Primitives, rung 3: `craft`. Waits like `walk_to`, up to 20 seconds, then cancels what's left. Tested in the live game by running the Lua directly, with the time limit tested at 3 seconds; not yet through the harness or by the model (2026-12-23).
+- Notes: the agent keeps short notes in `data/notes.md` with `save_note` and `delete_note`, and gets them with the first message of each chat (`src/notes.rs`). Tested without the model; not yet in a real chat (2026-12-23).
 
 ## Parked (not now)
+- Notes: they live outside the save, so loading an older save can leave them wrong. Nothing limits how many there are. In a very long chat, nanocode's automatic summary might drop them, since they are sent only once.
 - Waiting drafts: `gather_iron_ore` works, but `ground_remaining` means loose items on the ground, not ore left in the patch.
 - After each action, send the model only what changed (inventory, ore), measured by the harness and not by the tool.
 - `craft` gives up after 20 seconds (`LONGEST` in `tools/craft.lua`), and the harness after 30 (`send_to_game`). Fine early on; probably too short past the early game, for big batches and slow recipes.

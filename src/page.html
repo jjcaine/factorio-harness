@@ -120,10 +120,16 @@ function toEntry(line, spans) {
   if (kind === "prompt") {
     let text = content;
     try { text = JSON.parse(content).instruction ?? content; } catch {}
-    // The harness puts the game state in front of each message (src/state.rs). Show it on its own line.
-    const [, state, message] = text.match(/^<game_state>\n(.*?)\n<\/game_state>\n\n(.*)$/s) ?? [null, null, text];
-    const you = { who: "you", label: "you", text: message, chat: true };
-    return state === null ? [you] : [{ who: "sent", label: "game state", text: state, hint: "sent with your message" }, you];
+    // The harness puts the agent's notes in front of the first message (src/notes.rs), and the game
+    // state in front of every message (src/state.rs). Show each on its own line.
+    const entries = [];
+    for (const [tag, label] of [["notes", "notes"], ["game_state", "game state"]]) {
+      const end = `\n</${tag}>\n\n`;
+      if (!text.startsWith(`<${tag}>\n`) || !text.includes(end)) continue;
+      entries.push({ who: "sent", label, text: text.slice(tag.length + 3, text.indexOf(end)), hint: "sent with your message" });
+      text = text.slice(text.indexOf(end) + end.length);
+    }
+    return [...entries, { who: "you", label: "you", text, chat: true }];
   }
   if (kind === "model.input") return { who: "sent", label: `sent to model (${content.length.toLocaleString()} characters)`, text: readable(content).replaceAll("\\n", "\n"), hint: "" };
   if (kind === "reasoning") return { who: "model", label: "model thought", text: "The provider encrypts the model's reasoning, so it can't be shown.", hint: "" };

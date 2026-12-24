@@ -32,8 +32,8 @@ use std::time::{Duration, Instant};
 pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Names used by our Rust tools and by the tools nanocode adds itself.
-const TAKEN_NAMES: [&str; 14] = [
-    "api_docs", "propose_tool", "exec", "wait", "tool_search", "hands", "spawn_agent", "list_agents", "wait_agent",
+const TAKEN_NAMES: [&str; 16] = [
+    "api_docs", "propose_tool", "save_note", "delete_note", "exec", "wait", "tool_search", "hands", "spawn_agent", "list_agents", "wait_agent",
     "send_agent_message", "interrupt_agent", "close_agent", "list_agent_models", "submit_result",
 ];
 

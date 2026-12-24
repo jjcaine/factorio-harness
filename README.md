@@ -15,13 +15,14 @@ I'm building it in public to learn how agent harnesses work, one piece at a time
 | **Act with its own character** | `spawn_body` (appear next to you), `walk_to`, `mine`, `place`, `put` and `take` (move items into and out of buildings) | No. It can also pick up your buildings and take your items |
 | **Talk to you in the game** | `mark` and `unmark` (map tags) | No, they can be undone |
 | | `say` (post to game chat) | Yes, every time |
+| **Remember between chats** | `save_note` and `delete_note` (short notes in `data/notes.md`, which you can edit too) | No |
 | **Extend itself** | `api_docs` (search the official Factorio API), `propose_tool` (write a new game tool) | Yes, before each new version can run |
 
 [`docs/tools.md`](docs/tools.md) always has the current list. Every game tool is one Lua file in `tools/`, whoever wrote it. The comments at the top say what it does, what each input means, what comes back, and whether it reads the game, acts on it, or asks you first.
 
-Every message you send also carries a short snapshot of the game: where everyone is, what they carry, what's in reach, nearby enemies and research. `src/state.lua` decides what's in it.
+Every message you send also carries a short snapshot of the game: where everyone is, what they carry, what's in reach, nearby enemies and research. `src/state.lua` decides what's in it. The first message of a chat also carries the agent's notes from earlier chats.
 
-Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals and approvals are also logged to `data/actions.jsonl`.
+Every tool call and its result is printed in your terminal and shown on a local web page, along with what the model was sent. Game tool calls, proposals, approvals and changes to the notes are also logged to `data/actions.jsonl`.
 
 ## How it writes its own tools
 

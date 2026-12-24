@@ -29,6 +29,7 @@
 //! - `tools_page`: writes docs/tools.md.
 //! - `rcon`: talks to the game.
 //! - `state`: the game state sent with every message (state.lua says what's in it).
+//! - `notes`: what the agent remembers from one chat to the next, sent with the first message.
 //! - `audit`: the action log.
 //! - `input`: one queue for everything a human types, wherever they type it.
 //! - `web`: the web page (page.html): chat, and what the model is sent, says and calls.
@@ -37,6 +38,7 @@ mod audit;
 mod docs;
 mod input;
 mod lua_tools;
+mod notes;
 mod rcon;
 mod self_tools;
 mod setup;
@@ -49,16 +51,19 @@ use docs::api_docs;
 use lua_tools::AddedLater;
 use nanocode::agent::events::AgentEventKind;
 use nanocode::{Codex, Model, Tools};
+use notes::{delete_note, save_note};
 use self_tools::{human_command, propose_tool};
 use setup::{Result, data_dir};
 use std::sync::atomic::Ordering;
 
-/// Every tool the agent has: two that belong to the harness, plus one for each file in tools/.
+/// Every tool the agent has: four that belong to the harness, plus one for each file in tools/.
 fn build_tools() -> Result<Tools> {
     let mut builder = Tools::builder()
         .without_defaults() // no file/shell/web tools: only our tools below
         .tool(api_docs)
-        .tool(propose_tool);
+        .tool(propose_tool)
+        .tool(save_note)
+        .tool(delete_note);
     let mut at_startup = Vec::new();
     for tool in lua_tools::load_all() {
         at_startup.push(tool.name.clone());
@@ -96,6 +101,7 @@ fn main() -> Result<()> {
 
         // A question on the command line becomes the first message.
         let mut question = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+        let mut first_message = true;
         loop {
             if question.is_empty() {
                 eprint!("> ");
@@ -121,7 +127,11 @@ fn main() -> Result<()> {
             }
 
             web::BUSY.store(true, Ordering::SeqCst);
-            let message = state::with_state(&question);
+            let mut message = state::with_state(&question);
+            if first_message {
+                message = notes::with_notes(&message); // the model remembers them for the rest of the chat
+                first_message = false;
+            }
             // Print tool calls and results while we wait for the model's answer.
             let mut result = std::pin::pin!(agent.prompt(message.as_str()).await?.result());
             let result = loop {

@@ -33,7 +33,7 @@ pub fn write() -> Result<()> {
         ## Game tools\n\n\
         One Lua file each, in `tools/`. The access level is what the file says about itself; a human checks it when approving.\n{game}\n\
         ## Harness tools\n\n\
-        Written in Rust, in `src/`. They never touch the game.\n{harness}"
+        Written in Rust, in `src/`. They never change the game.\n{harness}"
     );
     std::fs::create_dir_all(format!("{REPO}/docs"))?;
     std::fs::write(format!("{REPO}/docs/tools.md"), page)?;

@@ -229,7 +229,7 @@ Inputs:
 
 ## Harness tools
 
-Written in Rust, in `src/`. They never touch the game.
+Written in Rust, in `src/`. They never change the game.
 
 ### `api_docs`
 
@@ -262,3 +262,11 @@ Written in Rust, in `src/`. They never touch the game.
 > 
 >
 > The Lua runs inside the game. Inputs are in the table `args`. Answer with `rcon.print(...)`, using `helpers.table_to_json(...)` for tables. Fail with `error("why", 0)`. Keep output short: group, rank and limit. For speeds, recipes and ratios, read `prototypes` and calculate; don't use numbers from memory. +y is south.
+
+### `save_note`
+
+> Save a note for yourself. Your notes are all you keep from one chat to the next: you get them with the first message of each chat. Save one, without being asked, when you learn something that will matter later and that the game can't tell you: a plan or goal, what a human prefers, a name they use for a place (with its planet and coordinates), a lesson from something that went wrong. Don't save what you can look up or what changes by the minute, like inventories, health or research progress. `text`: one fact, in a sentence or two, that makes sense to someone who hasn't seen this chat. The harness adds a number, the date and the game tick. To change a note, save the new one and delete the old one with `delete_note`.
+
+### `delete_note`
+
+> Delete one of your notes, because it's wrong, out of date or replaced. `number`: the number in [brackets] at the start of the note.
