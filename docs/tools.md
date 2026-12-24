@@ -20,6 +20,20 @@ Inputs:
 - player (string, optional): exact player name; omit only when exactly one player is online.
 - limit (integer, optional): maximum recipes to return, from 1 to 100 (default 50).
 
+### `craft(recipe: string, count?: integer)`
+
+- **Access:** act: changes the game without asking
+- **Code:** [`tools/craft.lua`](../tools/craft.lua)
+
+> Your character crafts something by hand from what it carries, and waits until it is finished. Missing parts are crafted too if you carry what they are made of: iron plates alone are enough for a transport-belt, which also needs a gear. Can't smelt (use a furnace) or use fluids.
+>
+> Returns: JSON {gained: {item: count}, used: {item: count}, seconds, stopped?}. gained and used are measured from your inventory before and after; seconds is game time, to the nearest half. stopped says why you got less than you asked for. It gives up after 20 seconds: what is finished stays in your inventory, the rest is cancelled and its ingredients come back. Call it again to go on. Fails if nothing could be started, and says which ingredients you need and have.
+
+Inputs:
+
+- recipe (string): what to craft, such as stone-furnace or iron-gear-wheel
+- count (integer, optional): how many times to craft it, 1 to 100 (default 1). Some recipes make more than one item each time, such as transport-belt (2).
+
 ### `evolution(planet: string)`
 
 - **Access:** read: looks at the game, changes nothing
