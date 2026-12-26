@@ -38,12 +38,11 @@ The model has no tool for any of these, so it can't approve its own work. **Read
 
 ## Run it
 
-You need Rust, an [OpenRouter](https://openrouter.ai) API key, and a Factorio 2.1 server with RCON (its remote console) turned on. I run it with Space Age.
+You need Rust, a Claude Pro or Max plan, and a Factorio 2.1 server with RCON (its remote console) turned on. I run it with Space Age.
 
 1. Create `.env.local` in the repo folder. Git ignores it.
 
    ```
-   OPENROUTER_API_KEY=...
    FACTORIO_RCON_ADDR=host:port
    FACTORIO_RCON_PASSWORD=...
    ```
@@ -54,19 +53,25 @@ You need Rust, an [OpenRouter](https://openrouter.ai) API key, and a Factorio 2.
    curl --create-dirs -o data/docs/runtime-api.json https://lua-api.factorio.com/2.1.28/runtime-api.json
    ```
 
-3. Start chatting, in the terminal or at http://127.0.0.1:4747. An empty line in the terminal quits.
+3. Sign in to Claude. In the repo folder, start nanocode's own CLI (from the [nanocode](https://github.com/nanocodexyz/nanocode) repo), type `/login claude`, and quit when it's done. The login is saved in `data/nanocode/`, which git ignores. The harness never uses Claude Code's own login.
+
+   ```
+   NANOCODE_HOME="$PWD/data/nanocode" nanocode --no-tempo-tools
+   ```
+
+4. Start chatting, in the terminal or at http://127.0.0.1:4747. An empty line in the terminal quits.
 
    ```
    cargo run
    cargo run -- "what's my evolution?"
    ```
 
-The harness talks to the game through Lua console commands, and **those turn off achievements for the save.** The model is `gpt-6-luna`, paid for through your OpenRouter key.
+The harness talks to the game through Lua console commands, and **those turn off achievements for the save.** The model is Claude Opus 5.5, and it counts against your Claude plan's limits. nanocode presents itself as Claude Code on this login, so using it may carry some risk for your account.
 
 ## How it fits together
 
 ```
-you ──> main.rs (chat loop, adds the game state) ──> model, through OpenRouter
+you ──> main.rs (chat loop, adds the game state) ──> model, on your Claude plan
            │                                         │ calls tools
            │ /approve              ┌─────────────────┘
            │                       ├──> docs.rs ─────> Factorio API docs

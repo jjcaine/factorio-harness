@@ -9,7 +9,7 @@
 //!
 //! 1. You type a question, in the terminal or on the web page. `input` queues it. The
 //!    chat loop in this file adds the current game state (`state`) and sends both to the model
-//!    through OpenRouter.
+//!    through a Claude plan login.
 //! 2. The model calls tools. nanocode runs them, and `show` prints each call and result.
 //! 3. Tools that touch the game send Lua through `rcon`, the only file that talks to Factorio.
 //! 4. Game tool calls, proposals and approvals are logged by `audit` to data/actions.jsonl.
@@ -33,7 +33,7 @@
 //! - `audit`: the action log.
 //! - `input`: one queue for everything a human types, wherever they type it.
 //! - `web`: the web page (page.html): chat, and what the model is sent, says and calls.
-//! - `setup`: the executor, `.env.local`, the OpenRouter client, small helpers.
+//! - `setup`: the executor, `.env.local`, the Claude client, small helpers.
 mod audit;
 mod docs;
 mod input;
@@ -50,7 +50,7 @@ use audit::SESSION_ID;
 use docs::api_docs;
 use lua_tools::AddedLater;
 use nanocode::agent::events::AgentEventKind;
-use nanocode::{Codex, Model, Tools};
+use nanocode::{Claude, ClaudeModel, Tools};
 use notes::{delete_note, save_note};
 use self_tools::{human_command, propose_tool};
 use setup::{Result, data_dir};
@@ -92,7 +92,7 @@ fn main() -> Result<()> {
     setup::exec(async {
         let runtime = setup::runtime(build_tools()?)?.build_async().await?;
         // One agent for the whole chat, so it remembers earlier turns.
-        let (agent, mut events) = runtime.spawn().backend::<Codex>().model(Model::Luna).build().await?;
+        let (agent, mut events) = runtime.spawn().backend::<Claude>().model(ClaudeModel::Opus55).build().await?;
         eprintln!("session {}  (empty line or Ctrl-D quits)", agent.session_id());
         SESSION_ID.set(agent.session_id().to_string()).ok();
 

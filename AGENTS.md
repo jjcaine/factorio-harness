@@ -13,7 +13,7 @@ An agent harness that plays Factorio (Space Age, enemies on) alongside John, bui
 - **Make the agent visible.** Print every tool call, its input and its result.
 - **Test before handing over,** and say what you didn't test (for example, runs that cost money).
 - **Not a course:** no quizzes, reading lists or "labs". He asks when he has questions.
-- **Cheapest model that does the job,** on OpenRouter API keys (`gpt-6-luna`). Never his Claude or ChatGPT subscription.
+- **The model is Claude Opus 5.5 on John's second Claude Max account,** through nanocode's own Claude login (his decision, 2026-12-24: a capable model first). The login is in `data/nanocode/claude.json`. Never fall back to Claude Code's login, which is his main account.
 - **The repo is public.** Never commit secrets, the RCON password, server IPs (`100.64.*`), tailnet hostnames or personal domains. Those live in the gitignored `PRIVATE.md` and `.env.local`.
 - **Devlog** per day in `devlog/YYYY-MM-DD.md`: Built / Learned / Patterns / Open questions, plus "My takeaway (John)" in his words.
 
@@ -34,7 +34,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
 ## Layout
 
 - `src/`: the agent. `cargo run` starts the chat.
-  - `main.rs`: startup, the chat loop. `setup.rs`: executor, `.env.local`, OpenRouter client, small helpers.
+  - `main.rs`: startup, the chat loop. `setup.rs`: executor, `.env.local`, Claude client, small helpers.
   - `rcon.rs`: talking to the game. `docs.rs`: `api_docs`.
   - `state.rs` and `state.lua`: the game state sent to the model with every message.
   - `notes.rs`: the agent's notes in `data/notes.md`, sent with the first message of a chat.
@@ -45,7 +45,7 @@ Long-term direction, for context only, and not to build toward unprompted: the a
 - `tools/`: every game tool, one Lua file each, whoever wrote it. The comments at the top give its description, inputs, what it returns, and access (`read`, `act` or `ask`). The agent's own need `/approve`. The primitives (`spawn_body`, `look`, `find`, `walk_to`, `mine`, `place`, `put`, `take`) act through the agent's own character, kept in the game's `storage.agent_body`.
 - The nanocode tour John ran (`examples/`: tools, events, resume, code mode, chat, remote hands) is at the tag `nanocode-tour`.
 - `devlog/`: the daily story.
-- `.env.local` (gitignored): `OPENROUTER_API_KEY`, `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.
+- `.env.local` (gitignored): `NANOCODE_RUNNER_TOKEN`, `FACTORIO_RCON_ADDR`, `FACTORIO_RCON_PASSWORD`.
 
 ## Gotchas already hit
 

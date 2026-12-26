@@ -1,8 +1,8 @@
-//! Shared setup: the executor, .env.local, the OpenRouter client, and two small helpers.
+//! Shared setup: the executor, .env.local, the Claude client, and two small helpers.
 
-use nanocode::codex::{auth::OpenAiAuth, transport::ResponsesGateway};
-use nanocode::agent::ExecutionEnvironment;
-use nanocode::{CodexHarness, Model, Nanocode, NanocodeBuilder, OpenAi, Tools};
+use nanocode::claude::{ClaudeEnvironment, subscription::ClaudeSubscription};
+use nanocode::{ClaudeClient, ClaudeHarness, Nanocode, NanocodeBuilder, Tools};
+use std::sync::Arc;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -15,18 +15,18 @@ pub fn exec(run: impl Future<Output = Result<()>>) -> Result<()> {
         .block_on(run)
 }
 
-/// A runtime builder whose Codex client goes through OpenRouter.
+/// A runtime builder whose Claude client uses the plan login saved by nanocode's `/login claude`.
 pub fn runtime(tools: Tools) -> Result<NanocodeBuilder> {
-    let openai = OpenAi::builder(OpenAiAuth::api_key(std::env::var("OPENROUTER_API_KEY")?))
-        .responses_gateway(ResponsesGateway::openrouter().app_title("factorio-harness"))
-        .model(Model::Luna)
-        .build()?;
-    // Give each agent its own environment (date, time zone). When we supply one, nanocode
-    // doesn't read CLAUDE.md / AGENTS.md from this folder, so our dev notes stay out of the prompt.
-    let codex = CodexHarness::from(openai)
-        .configure(|builder| Ok(builder.execution_environment(ExecutionEnvironment::local())));
+    // Only that login. `ClaudeClient::default()` would fall back to whatever account Claude Code is
+    // signed in to on this computer, which may not be the one meant for the harness.
+    let login = ClaudeSubscription::home()?;
+    let client = ClaudeClient::subscription(ClaudeClient::http_client(), Arc::new(login));
+    // When we supply the environment, nanocode doesn't read CLAUDE.md / AGENTS.md from this folder,
+    // so our dev notes stay out of the prompt.
+    let claude = ClaudeHarness::new(client)
+        .configure(|builder| Ok(builder.environment(ClaudeEnvironment::new())));
     Ok(Nanocode::builder()
-        .openai(codex)
+        .claude(claude)
         .tools(tools)
         .without_cua()
         .runner_management(false))
