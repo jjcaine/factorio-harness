@@ -5,5 +5,11 @@
   },
   "rust-analyzer.check.command": "clippy",
   "rust-analyzer.cargo.allTargets": true,
-  "rust-analyzer.inlayHints.typeHints.enable": true
+  "rust-analyzer.inlayHints.typeHints.enable": true,
+  // The direnv extension gives VS Code the Nix dev shell's environment, which points
+  // DEVELOPER_DIR at Nix's Apple SDK. CodeLLDB finds Apple's debugserver through
+  // DEVELOPER_DIR, so point the debugger (only) back at Apple's Command Line Tools.
+  "lldb.adapterEnv": {
+    "DEVELOPER_DIR": "/Library/Developer/CommandLineTools"
+  }
 }

@@ -68,6 +68,15 @@ You need Rust, a Claude Pro or Max plan, and a Factorio 2.1 server with RCON (it
 
 The harness talks to the game through Lua console commands, and **those turn off achievements for the save.** The model is Claude Opus 5.5, and it counts against your Claude plan's limits. nanocode presents itself as Claude Code on this login, so using it may carry some risk for your account.
 
+## Dev environment
+
+The Rust version is set in one place, [`rust-toolchain.toml`](rust-toolchain.toml). There are two ways to get it:
+
+- **With Nix:** `nix develop` opens a shell with that exact toolchain (cargo, clippy, rustfmt, rust-analyzer), built by [`flake.nix`](flake.nix) and pinned in `flake.lock`. With [direnv](https://direnv.net) and nix-direnv, run `direnv allow` once and the shell loads whenever you `cd` into the repo.
+- **With rustup:** nothing to do. rustup reads `rust-toolchain.toml` and installs the same version the first time you run `cargo` here.
+
+In VS Code, the [direnv extension](https://marketplace.visualstudio.com/items?itemName=mkhl.direnv) gives rust-analyzer and the debugger the same shell. `.vscode/settings.json` points the debugger at Apple's Command Line Tools, because on macOS the Nix shell's SDK doesn't include `debugserver`.
+
 ## How it fits together
 
 ```

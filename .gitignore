@@ -8,3 +8,5 @@ PRIVATE.md
 /target
 # nanocode sessions and logs (set by .cargo/config.toml)
 /data
+# nix-direnv cache of the dev shell (see .envrc)
+/.direnv

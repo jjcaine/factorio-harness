@@ -1,0 +1,6 @@
+# The one place the Rust version is set. rustup reads this file when you run
+# cargo in this folder, and flake.nix builds the Nix toolchain from it, so both agree.
+# To upgrade: change channel, then cargo build (and `nix flake update rust-overlay`).
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt", "rust-analyzer", "rust-src"]
