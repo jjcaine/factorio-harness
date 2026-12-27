@@ -34,6 +34,22 @@ Inputs:
 - recipe (string): what to craft, such as stone-furnace or iron-gear-wheel
 - count (integer, optional): how many times to craft it, 1 to 100 (default 1). Some recipes make more than one item each time, such as transport-belt (2).
 
+### `enemy_scan(planet: string, x: number, y: number, radius?: number)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/enemy_scan.lua`](../tools/enemy_scan.lua)
+
+> Scans for enemy (biter) forces around a point: nests grouped into clusters of spawners and worms, and roaming enemy units. Use it to see where attacks come from and how big nests are.
+>
+> Returns: JSON {center:{x,y}, radius, nests:[{x,y,distance,spawners,worms,names:{name:count}}], units:{total, by_name:{name:count}, nearest:[{name,x,y,distance}]}}. nests = enemy spawners and worms clustered within 20 tiles of each other; x,y is the cluster average; sorted nearest first, at most 15. units.nearest is the 10 closest units. Empty lists mean nothing found (only charted/generated areas are searched).
+
+Inputs:
+
+- planet (string): lowercase planet name, e.g. nauvis
+- x (number): center of the scan, tiles
+- y (number): center of the scan, tiles (+y is south)
+- radius (number, optional): scan radius in tiles, 10 to 500 (default 200)
+
 ### `evolution(planet: string)`
 
 - **Access:** read: looks at the game, changes nothing
