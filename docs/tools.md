@@ -112,6 +112,24 @@ Inputs:
 - planet (string): no explanation
 - limit (integer, optional): no explanation
 
+### `ore_map(planet: string, resource: string, x1: integer, y1: integer, x2: integer, y2: integer)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/ore_map.lua`](../tools/ore_map.lua)
+
+> Draws an ASCII map of one resource (ore) in a rectangle on a planet, one character per tile, to plan drill placement. Max 60x60 tiles.
+>
+> Returns: JSON {resource, x1, y1, x2, y2, tiles, amount, rows: [string]}. rows[1] is tile row y1 (north), each string char i is tile x1+i-1. '#' = resource tile, '.' = none, 'B' = a non-resource entity of any force (building, tree, rock) covers that tile. tiles/amount = totals in the rectangle.
+
+Inputs:
+
+- planet (string): lowercase planet name, e.g. nauvis
+- resource (string): resource entity name, e.g. iron-ore
+- x1 (integer): west edge tile x (inclusive)
+- y1 (integer): north edge tile y (inclusive)
+- x2 (integer): east edge tile x (inclusive)
+- y2 (integer): south edge tile y (inclusive)
+
 ### `place(item: string, x: number, y: number, direction?: string)`
 
 - **Access:** act: changes the game without asking
