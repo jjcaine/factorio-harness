@@ -233,6 +233,19 @@ Inputs:
 - x (number): a point on the building, such as its center
 - y (number): a point on the building, such as its center; +y is south
 
+### `tech_status(target?: string)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/tech_status.lua`](../tools/tech_status.lua)
+
+> Shows the player force's research: what is researched, what can be researched right now (with science-pack cost or the trigger that unlocks it), and optionally the unresearched prerequisite chain toward one target technology.
+>
+> Returns: JSON {current, researched_count, available:[{name, trigger?, count?, ingredients?:{pack:amount}, unlocks:[recipe]}], path?:[same shape, prerequisites first], researched:[name]}. trigger is the ResearchTrigger table (e.g. {type="craft-item", item=...}) for techs unlocked by doing something instead of science; count and ingredients are for lab research. available is sorted by name.
+
+Inputs:
+
+- target (string, optional): technology name to show the path to, e.g. gun-turret or military
+
 ### `unmark(id: integer)`
 
 - **Access:** act: changes the game without asking
