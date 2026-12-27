@@ -274,6 +274,22 @@ Inputs:
 - y (number): where to go, in tiles; +y is south
 - within (number, optional): stop when this close to the spot, 2 to 10 tiles (default 2)
 
+### `water_spots(planet: string, x: number, y: number, radius?: number)`
+
+- **Access:** read: looks at the game, changes nothing
+- **Code:** [`tools/water_spots.lua`](../tools/water_spots.lua)
+
+> Finds the nearest spots where an offshore pump can be built (water edge) around a point, checked with the game's own placement rules for the player force. Use it to place offshore pumps for steam power.
+>
+> Returns: JSON {water_tiles, spots:[{x, y, direction, distance}]}. x,y is the pump's center as given to place; direction is north/east/south/west (pass it to place). spots sorted nearest first, at most 8, at least 3 tiles apart. water_tiles = water tiles found in the radius; 0 means no water there. Empty spots with water present means the edge is blocked.
+
+Inputs:
+
+- planet (string): lowercase planet name, e.g. nauvis
+- x (number): search center, tiles
+- y (number): search center, tiles (+y is south)
+- radius (number, optional): search radius in tiles, 5 to 100 (default 40)
+
 ## Harness tools
 
 Written in Rust, in `src/`. They never change the game.
